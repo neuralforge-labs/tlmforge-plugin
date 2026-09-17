@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "tlmforge",
+  "description": "Personal plugin marketplace — production-grade feature development discipline for Claude Code",
+  "owner": {
+    "name": "neuralforge-labs"
+  },
+  "plugins": [
+    {
+      "name": "tlmforge",
+      "description": "Spec-driven feature development: adversarial multi-agent review, phase-gated TDD, mechanical convergence enforcement. Run /tlmforge:build.",
+      "author": {
+        "name": "neuralforge-labs"
+      },
+      "category": "development",
+      "source": "./",
+      "homepage": "https://github.com/neuralforge-labs/tlmforge-plugin"
+    }
+  ]
+}

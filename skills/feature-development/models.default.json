@@ -1,0 +1,31 @@
+{
+  "//": "TLM Forge per-agent model and effort config. Edit any value below to override the recommended default; the recipe uses this file when present. A slot value is either a model string (effort stays high) or an object with model and/or effort keys (see _example). Allowed models: opus, fable. Allowed efforts: high, medium, low (default high). Slots: main, design, plan_review_architect, implementation, review, final_audit. Any invalid entry (unknown path/slot, unknown model or effort, or a wrong value type) or a malformed file falls back to the built-in default; a broken file never blocks a run. Delete this file to return fully to defaults.",
+  "_example": {
+    "medium": {
+      "design": {
+        "model": "fable",
+        "effort": "medium"
+      }
+    }
+  },
+  "light": {
+    "main": "opus",
+    "implementation": "opus"
+  },
+  "medium": {
+    "main": "opus",
+    "design": "fable",
+    "plan_review_architect": "opus",
+    "implementation": "opus",
+    "review": "opus",
+    "final_audit": "opus"
+  },
+  "deep": {
+    "main": "opus",
+    "design": "fable",
+    "plan_review_architect": "opus",
+    "implementation": "opus",
+    "review": "opus",
+    "final_audit": "opus"
+  }
+}

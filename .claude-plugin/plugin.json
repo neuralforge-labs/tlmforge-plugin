@@ -1,0 +1,11 @@
+{
+  "name": "tlmforge",
+  "description": "Production-grade feature development for Claude Code — spec-driven, adversarial multi-agent review, phase-gated TDD. One command: /tlmforge:build. Methodology served from the licensed TLM Forge brain.",
+  "version": "0.10.4",
+  "author": {
+    "name": "neuralforge-labs",
+    "url": "https://github.com/neuralforge-labs"
+  },
+  "repository": "https://github.com/neuralforge-labs/tlmforge-plugin",
+  "license": "MIT"
+}

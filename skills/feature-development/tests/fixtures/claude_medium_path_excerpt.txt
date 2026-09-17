@@ -1,0 +1,7 @@
+### Medium path
+
+Invoke `Skill(tlmforge-pro:feature-development)` — abbreviated recipe:
+abbreviated spec audit → fix plan (Fable design pass) → single-round review
+(architect-reviewer [Fable] + tester) → phase-gated TDD with phase-end
+(code-reviewer; phase-auditor at the last phase) → phase-auditor final
+compliance check → abbreviated STATUS.md.

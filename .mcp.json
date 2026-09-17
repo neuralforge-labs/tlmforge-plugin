@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "tlm-forge": {
+      "type": "http",
+      "url": "https://mcp.tlmforge.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer ${TLM_LICENSE_KEY}",
+        "X-TLM-License-Key": "${TLM_LICENSE_KEY}",
+        "X-TLM-Device": "${TLM_DEVICE_ID}"
+      }
+    }
+  }
+}
