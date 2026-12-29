@@ -11,6 +11,11 @@
           },
           {
             "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/sync_policy.py",
+            "timeout": 15
+          },
+          {
+            "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/skills/feature-development/model_config.py --init",
             "timeout": 5
           }
@@ -73,6 +78,11 @@
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/enforce_design_gate.py",
             "timeout": 25
+          },
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/enforce_policy.py",
+            "timeout": 12
           }
         ]
       }

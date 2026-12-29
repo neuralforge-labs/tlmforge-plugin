@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+### Team rules
+
+A team can keep a rule in its own git repo and have it checked before every `git commit` or `git push` in a
+Medium or Deep run: `warn` prints a message, `block` stops the commit. A rule can check that a design was
+published first. Off until you pin a rules repo; see "Team rules" in the README.
+
 ## Unreleased
 
 ### Fable designs and critiques the design on Medium too; Medium's auditor runs once

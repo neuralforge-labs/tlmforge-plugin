@@ -11,9 +11,10 @@ def fail_open(fn):
         except SystemExit:
             raise
         except Exception as exc:
-            print(
-                f"[tlmforge] enforcement hook error — gate bypassed. ({type(exc).__name__}: {exc})",
-                file=sys.stderr,
-            )
+            msg = f"[tlmforge] enforcement hook error — gate bypassed. ({type(exc).__name__}: {exc})"
+            try:
+                print(msg, file=sys.stderr)
+            except Exception:
+                pass  # stderr itself unusable — still fail open, never let the report crash us
         sys.exit(0)
     return wrapper
