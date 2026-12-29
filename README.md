@@ -79,13 +79,19 @@ the id in `specs/<feature>/.policy/design.receipt` (a UUID your publishing step 
    ```
 
    For a whole company, put the same line in `/etc/tlmforge/config.yaml`; it wins over the personal one.
-   A pin inside a project repo is ignored, so nobody can switch rules off in a branch.
+   A pin inside a project repo is ignored, so a branch can't point at different rules.
 
-3. **Start a new session.** Rules refresh at session start, at most every 15 minutes. Git must already be able
-   to clone the repo without asking for a password.
+3. **Start a new session.** Rules refresh at session start, at most every 15 minutes. Git must be able to clone
+   the repo over HTTPS without asking for a password. `gh auth setup-git` sets that up, also if you normally
+   use SSH. If the first download fails, a message says so.
 
 Start with `level: warn` and make sure you see `WOULD BLOCK` once before you rely on the rule: a rule file with a
 mistake in it is skipped without a message. If the rules repo can't be reached, the last good copy is used.
+
+Team rules catch forgotten steps, not someone working around them. A commit is not checked when the message to
+Claude includes `just do it`, when `TLMFORGE_HOOKS=0` is set, or when the run's own files under `specs/` are
+removed.
+
 A single repo can make a rule stricter in `.tlmforge/policy.yaml`, never looser:
 
 ```yaml

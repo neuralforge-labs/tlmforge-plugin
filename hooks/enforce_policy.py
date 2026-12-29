@@ -15,8 +15,10 @@ policy must produce NO output on either stream and exit 0. Nothing about "print 
 "always report what was checked" belongs here — see `test_satisfied_warn_policy_is_completely_
 silent` / `test_satisfied_block_policy_does_not_block` in the test file.
 
-STRUCTURAL CONTRACT, true in every branch: this hook never writes to stdout. stdout is
-semantically meaningful to a PreToolUse hook's control protocol; only stderr carries messages.
+STRUCTURAL CONTRACT: stdout is semantically meaningful to a PreToolUse hook's control protocol, so
+this hook writes to it in exactly one case. A warning (exit 0) is one JSON object whose only key is
+`systemMessage`, because Claude Code shows the user nothing else from a hook that exits 0. It never
+carries a permission decision. Every other branch leaves stdout empty; stderr carries messages.
 
 Bypass parity with `enforce_design_gate.py` (Stage 3 EC-12): TWO real bypasses, both wired up —
 (a) `TLMFORGE_HOOKS=0`, checked before any work happens; (b) the transcript override phrase,
@@ -41,13 +43,14 @@ if __name__ == "__main__" and policy.pinned_source() is None:
     try:
         if isinstance(json.loads(_raw), dict):
             sys.exit(0)
-    except ValueError:
+    except (ValueError, RecursionError):
         pass
     sys.stdin = io.StringIO(_raw)
 
 import ipaddress  # noqa: E402
 import math  # noqa: E402
 import re  # noqa: E402
+import shlex  # noqa: E402
 import socket  # noqa: E402
 import subprocess  # noqa: E402
 import threading  # noqa: E402
@@ -102,8 +105,17 @@ _MESSAGE_FRAME = "policy-authored note (untrusted text from the policy pack, not
 # enforce_design_gate.py's GIT_MUTATION_RE. `(?![\w-])` (Stage 4 tester EC-9) excludes a following
 # word char OR hyphen, so "git commit-graph" (a real maintenance subcommand) no longer matches —
 # plain `\b` treats "-" as a boundary too and matched it by accident.
-_COMMIT_RE = re.compile(r'\bgit\s+commit(?![\w-])', re.IGNORECASE)
-_PUSH_RE = re.compile(r'\bgit\s+push\b', re.IGNORECASE)
+#
+# Options may sit between `git` and the verb (`git -C dir commit`, `git -c k=v commit`). An option
+# that takes a separate value consumes it, so `git -C commit status` is not a commit. The count is
+# bounded to keep a hostile command from making the match quadratic.
+_ARG = r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\;&|])+"""
+_VALUE_OPT = r"(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--super-prefix)"
+_GIT = (r"\b[Gg][Ii][Tt](?P<opts>(?:\s+(?:" + _VALUE_OPT + r"\s+" + _ARG
+        + r"|(?!" + _VALUE_OPT + r"\s)-" + _ARG + r")){0,20})\s+")
+_COMMIT_RE = re.compile(_GIT + r"(?i:commit)(?![\w-])")
+_PUSH_RE = re.compile(_GIT + r"(?i:push)\b")
+_VERB_RES = {"pre.commit": _COMMIT_RE, "pre.push": _PUSH_RE}
 
 # Shared across every _get() call in ONE invocation, not a per-policy budget — see check_all().
 # Stage 5 final-audit fix round: reduced from 8 to 6 — red-team-reviewer measured ~8.08-8.84s
@@ -197,6 +209,44 @@ def classify(payload) -> "str | None":
     if _PUSH_RE.search(command):
         return "pre.push"
     return None
+
+
+def target_dirs(command, event, cwd) -> "list[str]":
+    """The directory each matching git command runs in: `cwd` moved by its own `-C` options.
+    A `-C` that needs the shell to work out ($VAR, a command substitution) falls back to `cwd`, so
+    it is judged by the current repo rather than not at all. Never raises."""
+    dirs = []
+    for m in _VERB_RES[event].finditer(command):
+        d = cwd
+        try:
+            words = shlex.split(m.group("opts"))
+        except ValueError:
+            words = []
+        for i, word in enumerate(words[:-1]):
+            if word != "-C" or (i and words[i - 1] == "-C"):
+                continue
+            value = words[i + 1]
+            if "$" in value or "`" in value:
+                d = cwd
+                break
+            d = os.path.join(d, os.path.expanduser(value))
+        if d not in dirs:
+            dirs.append(d)
+    return dirs
+
+
+def _repo_root(d) -> "str | None":
+    """None when `d` is not inside a git repository, does not exist, or git cannot say."""
+    try:
+        # env=_local_git_env() (Stage 4 tester EC-6): without it, an inherited GIT_DIR/GIT_WORK_TREE
+        # (e.g. the session was launched from inside a git hook/rebase editor) makes git honour
+        # those over `cwd` with NO error, silently deriving repo_root from a different repository
+        # and skipping enforcement entirely.
+        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=d,
+                            env=_local_git_env(), capture_output=True, text=True, timeout=3)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
 
 
 def active_run(repo_root, payload) -> "str | None":
@@ -441,6 +491,10 @@ def _is_ssrf_target(hostname) -> bool:
             ip = None
 
     if ip is not None:
+        # Two IPv6 forms the predicates below miss: deprecated site-local (fec0::/10), and 6to4
+        # (2002::/16), which wraps an IPv4 address that may itself be internal.
+        if ip.version == 6 and (ip.is_site_local or ip.sixtofour is not None):
+            return True
         # `not ip.is_global` is the general term and carries the ranges the named ones miss —
         # notably RFC 6598 shared address space (100.64.0.0/10), which is neither `is_private` nor
         # `is_reserved`: PSR2 Finding 1 observed a real TCP connect to 100.100.100.200 through the
@@ -713,7 +767,7 @@ def main():
     raw = sys.stdin.read()
     try:
         payload = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, RecursionError):
         _fail_stdin("malformed stdin")
     if not isinstance(payload, dict):
         _fail_stdin("malformed stdin")
@@ -725,20 +779,14 @@ def main():
     if event is None:
         sys.exit(0)
 
-    try:
-        # env=_local_git_env() (Stage 4 tester EC-6): without it, an inherited GIT_DIR/GIT_WORK_TREE
-        # (e.g. the session was launched from inside a git hook/rebase editor) makes git honour
-        # those over `cwd` with NO error, silently deriving repo_root from a different repository
-        # and skipping enforcement entirely.
-        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.getcwd(),
-                            env=_local_git_env(), capture_output=True, text=True, timeout=3)
-    except (OSError, subprocess.SubprocessError):
-        sys.exit(0)
-    if r.returncode != 0:
-        sys.exit(0)
-    repo_root = r.stdout.strip()
-
-    feature = active_run(repo_root, payload)
+    # The first repo with an active run is the one judged. A command that commits in two governed
+    # repos at once is judged once.
+    feature = None
+    for d in target_dirs(payload["tool_input"]["command"], event, os.getcwd()):
+        repo_root = _repo_root(d)
+        feature = active_run(repo_root, payload) if repo_root else None
+        if feature is not None or time.monotonic() > deadline:
+            break
     if feature is None:
         sys.exit(0)
 
@@ -768,8 +816,9 @@ def main():
     blocks = [(p, why) for p, why in failures if rung(p) == "block"]
 
     if not blocks:
-        lines = [_render_failure_line(p, why, origin, False) for p, why in warns]
-        print("\n".join(lines), file=sys.stderr)
+        text = "\n".join(_render_failure_line(p, why, origin, False) for p, why in warns)
+        print(text, file=sys.stderr)
+        print(json.dumps({"systemMessage": text}))
         sys.exit(0)
 
     if _bypassed(payload.get("transcript_path")):

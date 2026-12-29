@@ -307,7 +307,13 @@ def sync() -> None:
     if fresh(dest):
         return
 
-    git_sync(parsed[0], parsed[1], dest)
+    if not git_sync(parsed[0], parsed[1], dest) and not _dest_holds_a_complete_pack(dest):
+        # Claude Code never shows stderr from a hook that exits 0. With no earlier copy to fall back
+        # on, a pinned user would believe rules are checked when none are.
+        print(json.dumps({"systemMessage": (
+            f"[tlmforge] Your team rules could not be loaded from {parsed[0]}, so none are being "
+            "checked. Git must be able to clone that repo over HTTPS without asking for a password "
+            "(`gh auth setup-git` sets this up), and the pin must name a branch or tag.")}))
 
 
 @fail_open
