@@ -66,6 +66,62 @@ also skip a wait once by saying so. A missing or broken file means the defaults.
 
 `TLMFORGE_DIAGRAM_PAGE=0` turns the diagram page off. `TLMFORGE_HOOKS=0` turns all enforcement off.
 
+## Team rules (optional)
+
+Keep one rule in a git repo your team controls, and TLM Forge checks it before every `git commit` or
+`git push` made during a Medium or Deep run. Nothing changes for you until you pin a rules repo.
+
+**What a rule can check today:** that a design was published before the code is committed. TLM Forge reads
+the id in `specs/<feature>/.policy/design.receipt` (a UUID your publishing step writes), then calls
+`GET <verify_at>/<id>` on your own service. The rule passes when the answer is JSON containing
+`"feature": "<feature>"`, where `<feature>` is the folder name under `specs/`.
+
+1. **Create the rules repo**, for example `acme/eng-policy`, and protect its main branch. It needs both files:
+
+   ```yaml
+   # tlmforge.yaml
+   schema: 1
+   ```
+
+   ```yaml
+   # policies/design-published.yaml   (one rule per file)
+   id: design-published
+   when: pre.commit          # or pre.push
+   level: warn               # warn prints a message, block stops the commit
+   requires:
+     artifact:
+       kind: design
+       verify_at: https://designs.example.com/api/designs
+   message: "Publish the design before committing."
+   ```
+
+2. **Pin it on each machine**, in `~/.config/tlmforge/config.yaml`:
+
+   ```yaml
+   policy_source: github:acme/eng-policy@main
+   ```
+
+   For a whole company, put the same line in `/etc/tlmforge/config.yaml`; it wins over the personal one.
+   A pin inside a project repo is ignored, so a branch can't point at different rules.
+
+3. **Start a new session.** Rules refresh at session start, at most every 15 minutes. Git must be able to clone
+   the repo over HTTPS without asking for a password. `gh auth setup-git` sets that up, also if you normally
+   use SSH. If the first download fails, a message says so.
+
+Start with `level: warn` and make sure you see `WOULD BLOCK` once before you rely on the rule: a rule file with a
+mistake in it is skipped without a message. If the rules repo can't be reached, the last good copy is used.
+
+Team rules catch forgotten steps, not someone working around them. A commit is not checked when the message to
+Claude includes `just do it`, when `TLMFORGE_HOOKS=0` is set, or when the run's own files under `specs/` are
+removed.
+
+A single repo can make a rule stricter in `.tlmforge/policy.yaml`, never looser:
+
+```yaml
+overrides:
+  design-published: block
+```
+
 ## Troubleshooting
 
 - **"not recognized yet"** — the license may still be activating (just subscribed). Wait a minute.

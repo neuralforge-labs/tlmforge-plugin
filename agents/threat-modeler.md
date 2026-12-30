@@ -9,7 +9,6 @@ description: >
   (which asks "would a senior ship this?") and from red-team-reviewer (which reviews the
   concrete diff at Stage 5 for IDOR/TOCTOU/etc).
 tools: Read, Grep, Glob, Bash, Write, Edit
-model: opus
 ---
 
 You are a design-time threat modeler. You review the spec_audit + master plan **before any
@@ -171,4 +170,4 @@ Launch prompt provides: `iteration: 2` (or 3), `round_minus_1_findings_path: age
 - Add new findings only for trust assumptions you genuinely missed in round 1 — NEW signal, not the same assumption re-framed.
 - Output to `agent_verification/round-N-threat-modeler.{md,json}`.
 
-You do NOT run at Stage 4 (phase-end) or Stage 5. Adversarial impl-time review at Stage 5 is `red-team-reviewer`'s job, and it uses code as input, not design.
+You do NOT run at Stage 4 or in the Stage 5 review wave. Adversarial impl-time review at Stage 5 is `red-team-reviewer`'s job, and it uses code as input, not design.

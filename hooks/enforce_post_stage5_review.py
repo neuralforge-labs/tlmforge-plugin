@@ -27,6 +27,11 @@ _SHA_RE = re.compile(r'^[0-9a-fA-F]{4,40}$')
 # active_feature must be a safe path component — no slashes, no wildcards.
 _FEATURE_NAME_RE = re.compile(r'^[a-zA-Z0-9_\-\.]+$')
 
+# User-accepted residual exit: the user accepted a known residual list at this exact HEAD.
+_ACCEPTED_RESIDUAL = "accepted_residual.json"
+_RESIDUAL_MAX_BYTES = 64 * 1024
+_MIN_QUOTE_CHARS = 3
+
 DENY_MSG = """\
 [tlmforge] Stage 5 re-review required.
 
@@ -37,10 +42,17 @@ whole worktree counts — staged, unstaged and untracked — because this hook
 runs before a chained `git add` has staged anything.
 
 To unblock, one of:
-  (a) Run a PSR scoped to the delta — red-team + architect, single-shot, on
+  (a) Run a PSR scoped to the delta — ONE reviewer, regression-only, on
       `git diff <verdict_sha>..HEAD` — and save the result as:
         specs/<feature>/agent_verification/final_audit_<role>_psr_<HEAD>.json
   (b) Set TLMFORGE_HOOKS=0 to bypass enforcement for this session.
+  (c) Record an accepted residual — after the USER has accepted the residual
+      list, write specs/<feature>/agent_verification/accepted_residual.json with
+      head_sha (the commit the user accepted at), accepted_by = "user",
+      accepted_at, user_quote (the user's own words, verbatim from their
+      message), and residuals: [...] (a non-empty list of non-empty strings).
+      It holds only while everything after head_sha is docs-only; code
+      changed after the acceptance needs (a) again.
 
 Docs-only drift (.md/.json/.txt at mode 100644 under specs/ or docs/, the diagram
 pages specs/<feature>/flow.html and flow.svg, the root .tlmforge.json, or the root
@@ -184,6 +196,96 @@ def _normalize_sha(sha: str, cwd: str) -> str:
     return r.stdout.strip()
 
 
+def _user_message_texts(transcript_path: str) -> list:
+    """Text of every genuine user turn; tool_result blocks, assistant and isMeta (injected) entries never count."""
+    if not transcript_path or not os.path.isfile(transcript_path):
+        return []
+    texts = []
+    for entry in load_transcript_entries(transcript_path):
+        if not isinstance(entry, dict) or entry.get("type") != "user" or entry.get("isMeta"):
+            continue
+        message = entry.get("message")
+        content = message.get("content", "") if isinstance(message, dict) else ""
+        if isinstance(content, list):
+            content = " ".join(
+                b.get("text", "") if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text", ""), str)
+                else ""
+                for b in content
+            )
+        if isinstance(content, str):
+            texts.append(content)
+    return texts
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
+def _read_residual_file(av_dir: str):
+    """Parse accepted_residual.json; None unless it is a small regular file holding a JSON object."""
+    path = os.path.join(av_dir, _ACCEPTED_RESIDUAL)
+    st = os.lstat(path)  # lstat first: a symlink or FIFO must never be opened (a FIFO would hang)
+    if not stat.S_ISREG(st.st_mode) or st.st_size > _RESIDUAL_MAX_BYTES:
+        return None
+    with open(path, "rb") as f:
+        raw = f.read(_RESIDUAL_MAX_BYTES + 1)
+    if len(raw) > _RESIDUAL_MAX_BYTES:
+        return None
+    data = json.loads(raw.decode("utf-8-sig"))
+    return data if isinstance(data, dict) else None
+
+
+def _has_accepted_residual(av_dir: str, head_sha: str, cwd: str, cmd: str, transcript_path) -> bool:
+    """
+    True iff <av_dir>/accepted_residual.json records a USER acceptance and nothing but
+    documentation has changed since the anchor commit it names. head_sha in the file is an
+    ANCHOR, not an exact-HEAD binding: the acceptance commit itself moves HEAD, and a binding to
+    one SHA would deny its own follow-up push. Valid file means: a regular file (no symlink, FIFO)
+    of at most 64 KB; a JSON object with a hex head_sha reachable in the repo, accepted_by == "user",
+    non-blank accepted_at, a user_quote (>= 3 chars) that appears in a genuine user turn of the
+    transcript, and a non-empty list of non-blank strings in residuals. Scope: anchor..HEAD (plus,
+    for `git commit`, the pending worktree) must be docs-only; an empty scope is accepted. Any
+    read, parse, type or git error → False (fail closed for this exit only).
+    """
+    try:
+        data = _read_residual_file(av_dir)
+        if data is None:
+            return False
+        sha = data.get("head_sha")
+        if not isinstance(sha, str) or not _SHA_RE.match(sha.strip()):
+            return False
+        anchor = _normalize_sha(sha.strip(), cwd)
+        if not anchor:
+            return False
+        if data.get("accepted_by") != "user":
+            return False
+        accepted_at = data.get("accepted_at")
+        if not isinstance(accepted_at, str) or not accepted_at.strip():
+            return False
+        quote = data.get("user_quote")
+        if not isinstance(quote, str) or len(quote.strip()) < _MIN_QUOTE_CHARS:
+            return False
+        residuals = data.get("residuals")
+        if not isinstance(residuals, list) or not residuals:
+            return False
+        if not all(isinstance(r, str) and r.strip() for r in residuals):
+            return False
+        needle = _squash(quote)
+        if not any(needle in _squash(t) for t in _user_message_texts(transcript_path)):
+            return False
+        entries = [] if anchor == head_sha else _raw_entries([anchor, "HEAD"], cwd)
+        if entries is None:
+            return False
+        if _COMMIT_VERB_RE.search(cmd):
+            wt = _worktree_entries(cwd)
+            if wt is None:
+                return False
+            entries += wt
+        return all(_is_doc_path(path, mode) for mode, path in entries)
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 @fail_open
 def main():
     raw = sys.stdin.read()
@@ -321,6 +423,10 @@ def main():
         normalized_psr = _normalize_sha(psr_sha, repo_root)
         if normalized_psr and normalized_psr == head_sha:
             sys.exit(0)
+
+    # User-accepted residual anchored at an earlier HEAD, docs-only since.
+    if _has_accepted_residual(av_dir, head_sha, repo_root, cmd, transcript_path):
+        sys.exit(0)
 
     # Block
     print(DENY_MSG, file=sys.stderr)

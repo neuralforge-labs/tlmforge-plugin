@@ -7,44 +7,39 @@
 ## 0. Per-stage expected reviewer roles
 
 The convergence rule's `expected_roles` list varies BY STAGE. SKILL.md and this sub-doc must agree.
+Every role runs on the session's model unless the user set another (SKILL.md "Model & effort defaults").
 
 | Stage | Path | Iteration model | Default expected reviewer roles | Conditional / optional |
 |---|---|---|---|---|
-| Stage 3 (plan review) | Deep | **single round, no iteration** | `architect-reviewer` [opus], `tester` [opus], `threat-modeler` [opus] | `ux-reviewer` (only if plan describes UI work) |
-| Stage 3 (plan review) | Medium | **single round, no iteration** | `architect-reviewer` [opus], `tester` [opus] | `ux-reviewer` (only if plan describes UI work) |
-| Stage 4 phase-end | Deep | **single round, no iteration** | `code-reviewer`, `tester` | `phase-auditor` (last phase only — executes rollbacks + proofs); `ux-reviewer` (only if phase diff contains UI files) |
-| Stage 4 phase-end | Medium | **single round, no iteration** | `code-reviewer` | `phase-auditor` (last phase only — executes rollbacks + proofs); `ux-reviewer` (only if phase diff contains UI files) |
-| Stage 5 (final audit) | Deep | **single shot, no iteration** | `red-team-reviewer` [opus], `architect-reviewer` [opus; Fable permitted] | none |
-| Stage 5 (final audit) | Medium | **single shot, no iteration** | `phase-auditor` [opus] | none |
+| Stage 3 (plan review) | Deep | **single round, no iteration** | `architect-reviewer`, `tester`, `threat-modeler` | `ux-reviewer` (only if plan describes UI work) |
+| Stage 3 (plan review) | Medium | **single round, no iteration** | `architect-reviewer`, `tester` | `ux-reviewer` (only if plan describes UI work) |
+| Stage 5 review wave | Deep | **one wave, one pass, no iteration** | `code-reviewer`, `tester`, `phase-auditor` [executes], `red-team-reviewer`, `architect-reviewer` | `ux-reviewer` (only if the diff contains UI files) |
+| Stage 5 review wave | Medium | **one wave, one pass, no iteration** | `code-reviewer`, `phase-auditor` [executes] | `ux-reviewer` (only if the diff contains UI files) |
 
 **Stage 3 — why the trio:**
-- `architect-reviewer` [opus, Medium and Deep]: would a senior L8/E8 ship this design? Fable authored the Stage 2 draft; this Opus review is an **independent** critique of it (a different model reading a fresh design), backed by `tester` (Medium) or `tester` + `threat-modeler` (Deep). Architect *reviews* run on Opus; Fable authors the design pass only. (Deep's Stage 5 architect audit is the one review where Fable is still permitted — see below.)
+- `architect-reviewer` (Medium and Deep): would a senior L8/E8 ship this design? An **independent** critique of the Stage 2 draft, in a separate launch from the agent that wrote it, backed by `tester` (Medium) or `tester` + `threat-modeler` (Deep).
 - `tester`: edge cases + emits the `tester_edge_cases.json` carryover artifact at Round 1
 - `threat-modeler`: design-time trust-boundary violations
 
-`expected_roles` is read from this table **per phase**: the default column every phase, and a
-conditional role only at the phase its condition names — so a Deep phase 1..N-1 converges on
-`code-reviewer` + `tester` alone, a Medium phase 1..N-1 on `code-reviewer` alone, and on both
-paths the last phase additionally expects `phase-auditor`. A
-missing sidecar for an expected role is still a meta CRITICAL (`check_convergence.py`).
+`expected_roles` is read from this table **per stage**: the default column for the stage, and a
+conditional role only when its condition holds. A missing sidecar for an expected role is still a
+meta CRITICAL (`check_convergence.py`). There are no phase-end reviewers: reviewing every phase measured
+as the lowest-yield spend (0.5–1.2 CRITICAL/HIGH per reviewer run, against 3–8 at Stage 3 plan review),
+and each review gate is a place a fix loop can start.
 
-**Stage 4 phase-end — why this pair (+ two conditionals):**
-- `code-reviewer`: TDD compliance, patterns, security on the phase diff
-- `tester`: re-runs the suite and cross-checks `phase-N-evidence.md` numbers; verifies edge cases from `tester_edge_cases.json` are covered at the right layer
-- `phase-auditor` (last phase only, Medium and Deep): promise-vs-delivered by execution — runs every phase's rollback and every GOAL.md proof in its own worktree. Per-phase read-throughs produced hygiene notes; the one real catch (a rollback that did not roll back) came from running it, so it fires once, when everything it must run exists. Medium follows the same shape — `code-reviewer` alone on phases 1..N-1, `phase-auditor` added at the last phase, executing. Medium has no tester at phase end (tester ran at Stage 3); promise-vs-delivered on intermediate phases is re-checked by the executing last-phase auditor and again by the Stage 5 phase-auditor before anything ships.
-- `ux-reviewer` (conditional): accessibility + platform conventions on UI files in the phase diff
-
-**Stage 5 — why two single-shot agents (background, warm-started from `agent_verification/stage5_brief.md`):**
-- `red-team-reviewer` [opus]: adversarial impl-time attack on the full diff. Single shot.
-- `architect-reviewer` [opus; Fable permitted on Deep]: holistic + cross-phase design check. NOT a re-derivation of design from scratch — focuses on inter-phase consistency, accumulated design debt, irreversible operations that slipped through.
+**Stage 5 — why one parallel wave (background, warm-started from `agent_verification/stage5_brief.md`):** every lens reads the final diff at the same time, once. After the wave: one fix wave (CRITICAL/HIGH only), at most two review rounds in total (see SKILL.md "Stopping rule").
+- `code-reviewer`, `tester`: pattern, TDD and coverage on the full diff; the tester cites the saved suite run.
+- `phase-auditor`: promise-vs-delivered by **execution** — rollbacks and GOAL.md proofs in its own worktree; the one real catch (a rollback that did not roll back) came from running it.
+- `red-team-reviewer`: adversarial impl-time attack on the full diff. Single shot.
+- `architect-reviewer`: holistic + cross-phase design check. NOT a re-derivation of design from scratch — focuses on inter-phase consistency, accumulated design debt, irreversible operations that slipped through.
 
 **Stop hooks: removed entirely.** No tester/code-reviewer/ux-reviewer/process-compliance Stop hooks fire after every save anymore. Review happens at the gates above, or via main-agent self-review in the Light path (defined in `~/.claude/CLAUDE.md`).
 
-**Why `code-reviewer` is NOT at Stage 3 or Stage 5** — at Stage 3 there's no code; at Stage 5 every phase's code has already been reviewed by phase-end code-reviewer at Stage 4. Cross-phase code-quality concerns surface via `architect-reviewer`'s Stage 5 holistic pass.
+**Why `code-reviewer` is NOT at Stage 3** — there is no code at Stage 3; it reads the final diff once, in the Stage 5 wave.
 
 **Why `threat-modeler` is Stage 3 only** — design-time trust assumptions are cheap to fix at design time; by impl time, red-team-reviewer takes the adversarial seat.
 
-**Why `phase-auditor` is run at phase-end (and Medium Stage 5), and only at the last phase** — its job (promise-vs-delivered) is phase-bound, and its evidence is execution: rollbacks and proof commands only all exist once the last phase commits. At Stage 5 the equivalent role is implicitly "feature-as-a-whole vs original plan" — architect-reviewer handles it holistically on Deep; on Medium the Stage 5 phase-auditor checks the full diff against the fix plan.
+**Why `phase-auditor` is in the Stage 5 wave on both paths** — its evidence is execution: rollbacks and proof commands only all exist once the last phase commits, so it runs once, over the whole diff, not once per phase.
 
 ---
 
@@ -164,7 +159,7 @@ Schema lives in `~/.claude/skills/feature-development/review_schema.json`. The b
 
 ## 2. Prompt template addition (all stages)
 
-Every reviewer launch prompt — Stage 3, Stage 4 phase-end, Stage 5 — must include the structured-output block. Place it **immediately after** the role-introduction line and **before** the role-specific checks. The output path differs per stage; the JSON shape doesn't.
+Every reviewer launch prompt — Stage 3 and Stage 5 — must include the structured-output block. Place it **immediately after** the role-introduction line and **before** the role-specific checks. The output path differs per stage; the JSON shape doesn't.
 
 ```
 === STRUCTURED OUTPUT — REQUIRED ===
@@ -294,13 +289,13 @@ This prevents the convergence script from reading a half-written JSON.
 
 ## 4. Stage 5 — always single-shot, no skip rule
 
-Stage 5 in the lean architecture is **always two single-shot agents** (red-team-reviewer + architect-reviewer), no iteration, no skip rule. Cost is bounded by design:
-- 1 opus invocation (red-team) + 1 opus-or-Fable invocation (architect) per feature
-- No retry/convergence loop at this stage — the iterative loops already ran at Stage 3 and Stage 4 phase-end
+Stage 5 is **one review wave** — the lenses in §0 launched together, in parallel, once — followed by one fix wave (CRITICAL/HIGH only). No iteration, no skip rule. Cost is bounded by design:
+- one invocation per lens per feature, run in parallel, so wall-clock is the slowest reviewer, not the sum
+- no retry/convergence loop at this stage, and no per-phase loops before it
 
-If either Stage 5 agent finds CRITICALs, the user is escalated via `agent_verification/FINAL_ESCALATION.md` and decides next steps (fix and re-run Stage 5 as a fresh single-shot, accept residual risk, or abandon). There is no automatic re-launch.
+A CRITICAL the fix wave cannot fix escalates to the user via `agent_verification/FINAL_ESCALATION.md`, who decides next steps (fix and re-run as a fresh single-shot, accept residual risk, or abandon). There is no automatic re-launch.
 
-The previous skip-rule logic (Stage 5 fires only if Stage 3 was needs_revision or had CRITICALs) is obsolete — Stage 5 now does work that no earlier stage covers (cross-phase holistic + adversarial impl), so it always fires.
+The previous skip-rule logic (Stage 5 fires only if Stage 3 was needs_revision or had CRITICALs) is obsolete — Stage 5 now does the only review of the built code (code quality, coverage, execution, adversarial, cross-phase), so it always fires.
 
 ---
 

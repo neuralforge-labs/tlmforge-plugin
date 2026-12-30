@@ -1,31 +1,65 @@
 {
-  "//": "TLM Forge per-agent model and effort config. Edit any value below to override the recommended default; the recipe uses this file when present. A slot value is either a model string (effort stays high) or an object with model and/or effort keys (see _example). Allowed models: opus, fable. Allowed efforts: high, medium, low (default high). Slots: main, design, plan_review_architect, implementation, review, final_audit. Any invalid entry (unknown path/slot, unknown model or effort, or a wrong value type) or a malformed file falls back to the built-in default; a broken file never blocks a run. Delete this file to return fully to defaults.",
+  "//": "TLM Forge agent settings. Every agent runs on your session's model. To give one agent another model, add a \"model\" to its slot (see _example): opus, sonnet, haiku or fable. A family name follows its latest version. Efforts: low, medium, high, xhigh. An invalid entry is ignored; a broken file never blocks a run. Delete this file to go back to the defaults.",
   "_example": {
     "medium": {
-      "design": {
-        "model": "fable",
-        "effort": "medium"
+      "implementation": {
+        "model": "sonnet",
+        "effort": "high"
       }
     }
   },
   "light": {
-    "main": "opus",
-    "implementation": "opus"
+    "main": {
+      "effort": "high"
+    },
+    "implementation": {
+      "effort": "high"
+    }
   },
   "medium": {
-    "main": "opus",
-    "design": "fable",
-    "plan_review_architect": "opus",
-    "implementation": "opus",
-    "review": "opus",
-    "final_audit": "opus"
+    "main": {
+      "effort": "high"
+    },
+    "design": {
+      "effort": "xhigh"
+    },
+    "plan_review_architect": {
+      "effort": "high"
+    },
+    "implementation": {
+      "effort": "high"
+    },
+    "code_review": {
+      "effort": "high"
+    },
+    "other_review": {
+      "effort": "high"
+    },
+    "final_audit": {
+      "effort": "high"
+    }
   },
   "deep": {
-    "main": "opus",
-    "design": "fable",
-    "plan_review_architect": "opus",
-    "implementation": "opus",
-    "review": "opus",
-    "final_audit": "opus"
+    "main": {
+      "effort": "high"
+    },
+    "design": {
+      "effort": "xhigh"
+    },
+    "plan_review_architect": {
+      "effort": "high"
+    },
+    "implementation": {
+      "effort": "high"
+    },
+    "code_review": {
+      "effort": "high"
+    },
+    "other_review": {
+      "effort": "high"
+    },
+    "final_audit": {
+      "effort": "high"
+    }
   }
 }
