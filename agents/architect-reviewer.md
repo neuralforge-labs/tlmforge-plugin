@@ -167,7 +167,7 @@ You are NOT the adversarial impl reviewer at Stage 5 — `red-team-reviewer` run
 
 ### Stage 2 (design pass — Medium and Deep)
 The launch prompt says "design pass" and provides the paths to `specs/<f>/spec_audit.md`,
-`docs/ARCHITECTURE.md`, the approved Stage B diagrams, and the Stage 2 README template for
+`docs/ARCHITECTURE.md`, the current Stage B diagrams, and the Stage 2 README template for
 the intensity — "Master Plan" on Deep, "Fix Plan (Medium)" on Medium. The bar below is the
 same on both; a Medium plan is shorter because the change is smaller, never because it is
 vaguer.

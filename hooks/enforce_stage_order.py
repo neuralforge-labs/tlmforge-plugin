@@ -19,8 +19,12 @@ shown. Two conditions, and the second is what makes "wait" mechanical rather tha
 
     1. an assistant message carrying the presentation block — TWO fenced diagrams plus the
        📐 / 🔗 lines
-    2. a USER message after it — a turn that prints the block and barrels on never gave anyone
-       the chance to answer, which is exactly the complaint
+    2. a reply from the USER after it — a turn that prints the block and barrels on never gave
+       anyone the chance to answer, which is exactly the complaint
+
+THE SECOND CONDITION IS THE USER'S CHOICE. `approvals.build` in `.tlmforge.json` says whether to
+wait (`wait`) or to build while they review (`proceed`, the default). The first condition always
+applies: nobody can review a design they were never shown. See `_lib/approvals.py`.
 
 SAME INVERSION AS HOOK 4. Enforcement requires a `.run` marker, so a repo with no governed run
 in progress is untouched, and an abandoned run ages out. Absence of evidence is never treated as
@@ -30,6 +34,7 @@ WHAT IS DELIBERATELY NOT BLOCKED: writes inside `specs/` and `docs/`. Drafting d
 and ARCHITECTURE.md is the gate's OWN work, and blocking it would deadlock the run at the very
 step it is trying to enforce.
 """
+import glob
 import json
 import os
 import re
@@ -42,7 +47,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '_lib'))
 from env import is_hooks_disabled
 from flags import flag
 from overrides import has_override
-from transcript import load_transcript_entries
+from transcript import human_replies, load_transcript_entries
+import approvals
+from answers import first_verdict
 from safe import fail_open
 
 # Tools that begin a later stage. Read-only tools are absent on purpose.
@@ -70,16 +77,21 @@ Before going further, print IN ONE MESSAGE:
   • 🏛 Architecture: docs/ARCHITECTURE.md
   • 🔗 the trail line
 
-then ask whether it reflects what the user wants built, and STOP so they can answer.
+{next}
 
 {bypass}
 """
 
+_NEXT = {
+    "wait": "then ask whether it reflects what the user wants built, and STOP so they can answer.",
+    "proceed": "then ask for corrections and carry on building; the user reviews while you work.",
+}
+
 MSG_NOT_WAITED = """\
 [tlmforge] The design was shown, but nobody was given a chance to answer.
 
-The presentation block was printed and this turn continued straight past it. A gate that does
-not stop is not a gate — the user never approved the design you are about to build on.
+This repo is set to wait for approval before building ("build": "wait" in .tlmforge.json or
+.tlmforge.local.json), and this turn continued straight past the design.
 
 End the turn after the block and the two questions, and wait for a reply.
 
@@ -87,8 +99,33 @@ End the turn after the block and the two questions, and wait for a reply.
 """
 
 
+MSG_REFUSED = """\
+[tlmforge] The user's last answer to the design was a no, or "not yet".
+
+This repo waits for approval before building. Change the design, show the block again, and wait for
+their answer.
+
+{bypass}
+"""
+
+
 def _run(cmd, cwd=None, timeout=10):
     return subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
+
+
+def _own_run(repo_root, session):
+    """The feature whose .run this session wrote last, or ""."""
+    found = []
+    for path in glob.glob(os.path.join(glob.escape(repo_root), "specs", "*", RUN_MARKER)):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                doc = json.loads(f.read(65536))
+        except (OSError, ValueError, RecursionError):
+            continue
+        if session and isinstance(doc, dict) and doc.get("session_id") == session:
+            started = doc.get("started_at")
+            found.append((started if isinstance(started, (int, float)) else 0, os.path.basename(os.path.dirname(path))))
+    return max(found)[1] if found else ""
 
 
 def _deny(msg, **kw):
@@ -140,9 +177,6 @@ def main():
     if is_hooks_disabled():
         sys.exit(0)
 
-    if not flag("stage_order_enforce"):
-        sys.exit(0)
-
     tool = payload.get("tool_name", "")
     if tool not in STAGE_ADVANCING:
         sys.exit(0)
@@ -159,11 +193,18 @@ def main():
         sys.exit(0)
     repo_root = r.stdout.strip()
 
-    marker = os.path.join(repo_root, "specs", ".tlmforge_active_feature")
-    if not os.path.isfile(marker):
+    # A repo that chose to wait gets the wait, with or without the flag.
+    waits = approvals.load(repo_root).build == "wait"
+    if not flag("stage_order_enforce") and not waits:
         sys.exit(0)
-    with open(marker, encoding="utf-8", errors="replace") as f:
-        feature = f.read().strip()
+
+    marker = os.path.join(repo_root, "specs", ".tlmforge_active_feature")
+    if os.path.isfile(marker):
+        with open(marker, encoding="utf-8", errors="replace") as f:
+            feature = f.read().strip()
+    else:
+        # The marker is written at Stage 1, after the design stop, so a repo that waits needs this too.
+        feature = _own_run(repo_root, payload.get("session_id")) if waits else ""
     if not feature or not _FEATURE_NAME_RE.match(feature):
         sys.exit(0)
 
@@ -209,13 +250,20 @@ def main():
         if e.get("type") == "assistant" and has_presentation_block(_text_of(e)):
             shown_at = i
     if shown_at is None:
-        _deny(MSG_NO_BLOCK,
+        _deny(MSG_NO_BLOCK, next=_NEXT["wait" if waits else "proceed"],
               action="launch a subagent" if tool == "Agent" else "write implementation code")
 
-    # ...and somebody answered it. Without this, printing the block and continuing in the same
-    # turn would satisfy the gate, which is the exact behaviour being enforced against.
-    if not any(e.get("type") == "user" for e in entries[shown_at + 1:]):
-        _deny(MSG_NOT_WAITED)
+    # ...and, when this repo waits, somebody answered it. Without this, printing the block and
+    # continuing in the same turn would satisfy the gate, which is the exact behaviour being
+    # enforced against.
+    if waits:
+        answers = [text for i, text in human_replies(entries) if i > shown_at]
+        if not answers:
+            _deny(MSG_NOT_WAITED)
+        # The first sentence decides ("yes. no other comments"), and one yes is enough: a later
+        # "no, use tabs" is about the code.
+        if all(first_verdict(a) is False for a in answers):
+            _deny(MSG_REFUSED)
 
     sys.exit(0)
 
