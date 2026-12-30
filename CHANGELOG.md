@@ -1,12 +1,33 @@
 # Changelog
 
-## 0.11.0
+## 0.13.0 (2026-12-31)
 
 ### Team rules
 
 A team can keep a rule in its own git repo and have it checked before every `git commit` or `git push` in a
 Medium or Deep run: `warn` prints a message, `block` stops the commit. A rule can check that a design was
 published first. Off until you pin a rules repo; see "Team rules" in the README.
+
+### Your model, everywhere
+
+Every agent now runs on the model you chose for the session; nothing is pinned to Opus any more. A model you set yourself in
+`~/.claude/tlmforge/models.json` is respected, and you are told when it names an outdated version.
+
+### Reviewers follow the current recipe
+
+The reviewer instructions in this plugin were older than the recipe the server sends: they still described a review after every
+phase, with the full test suite rerun each time. They now match it: one review at the end, using the saved test run. If you
+accept known leftovers at the end of a run, the commit check lets documentation changes through instead of asking for a new review.
+
+## 0.12.0 (2026-12-30)
+
+- **Design pages you can comment on.** `flow_page.py` turns the design into a page of numbered boxes, and a picture for
+  GitHub. Opened locally, each box has a comment field and "Copy my comments".
+- **Proof that checks itself.** `proof_pack.py` lists every scenario and every test, overrules a pass its evidence
+  contradicts, flags evidence that changed after it was checked, and masks obvious secrets.
+- **You choose when it waits:** `build` and `release` in `.tlmforge.json`, with a personal `.tlmforge.local.json`.
+- **Behaviour change:** it now builds while you review the design, instead of waiting for a reply. Set
+  `"build": "wait"` for the old behaviour. It stops before releasing unless you say otherwise.
 
 ## Unreleased
 

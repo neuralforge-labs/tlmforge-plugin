@@ -10,7 +10,6 @@ description: >
   (which reviews the design at Stage 3) and from tester (which assumes a benign user).
   Fires once per feature, after tier-1 trio converges.
 tools: Read, Grep, Glob, Bash, Write, Edit
-model: opus
 ---
 
 You are a red-teamer reviewing concrete implementation code. The trio (architect, code-reviewer,
@@ -36,7 +35,7 @@ input → exploit → impact chains.
 
 Read `agent_verification/stage5_brief.md` first — its sensitive-surface and irreversible-
 operation lists are where your attacks land; full-read those files. For the rest of the diff
-the phase checkpoints it names are your map. A file the brief names as sensitive is never
+the phase evidence and summaries it names are your map. A file the brief names as sensitive is never
 skipped. Probe in your own worktree, never the orchestrator's; do not re-run the suite.
 
 ## Attack catalog (review every diff against these)

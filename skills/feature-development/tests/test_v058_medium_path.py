@@ -130,50 +130,31 @@ class TestSkillContentIntegrity:
         assert roles is not None, "Medium Stage 3 row not found"
         assert "threat-modeler" not in roles
 
-    def test_convergence_md_medium_stage3_architect_is_opus(self):
-        """Medium Stage 3 architect-reviewer runs on Opus — an INDEPENDENT review of
-        Fable's Stage 2 draft. Architect *reviews* are Opus; Fable authors the design
-        pass only (2026-09-15 rule change). Fable must not appear in the Stage 3 row."""
+    def test_convergence_md_has_no_phase_end_rows(self):
+        """review-waves: phases are commit units — no phase-end reviewer rows on any path."""
         content = CONVERGENCE_MD.read_text()
-        roles = _medium_row(content, "Stage 3 (plan review)")
-        assert roles is not None, "Medium Stage 3 row not found"
-        assert "[Fable]" not in roles, "Stage 3 architect review must be Opus, not Fable"
-        assert "`architect-reviewer` [opus]" in roles
-        # The tester is Opus too — the second independent check.
-        assert "`tester` [opus]" in roles
+        assert "Stage 4 phase-end |" not in content
 
-    def test_convergence_md_has_medium_stage4_row(self):
+    def test_convergence_md_medium_wave_row_has_code_reviewer_and_phase_auditor(self):
         content = CONVERGENCE_MD.read_text()
-        assert "Stage 4 phase-end | Medium" in content
-
-    def test_convergence_md_medium_stage4_row_has_code_reviewer_only(self):
-        """Medium phase-end default cell is code-reviewer alone (auditor moved to last phase)."""
-        content = CONVERGENCE_MD.read_text()
-        roles = _medium_row(content, "Stage 4 phase-end")
-        assert roles is not None, "Medium Stage 4 row not found"
+        roles = _medium_row(content, "Stage 5 review wave")
+        assert roles is not None, "Medium Stage 5 review-wave row not found"
         assert "code-reviewer" in roles
-        assert "phase-auditor" not in roles
-
-    def test_convergence_md_medium_stage4_conditional_cell_scopes_auditor_to_last_phase(self):
-        """phase-auditor is a last-phase-only conditional on Medium, matching Deep."""
-        content = CONVERGENCE_MD.read_text()
-        cells = _medium_row_cells(content, "Stage 4 phase-end")
-        assert cells is not None, "Medium Stage 4 row not found"
-        assert re.search(r"phase-auditor.*last phase", cells[5]), (
-            f"conditional cell does not scope the auditor to the last phase: {cells[5]!r}"
-        )
-
-    def test_convergence_md_medium_stage4_row_lacks_tester(self):
-        content = CONVERGENCE_MD.read_text()
-        roles = _medium_row(content, "Stage 4 phase-end")
-        assert roles is not None, "Medium Stage 4 row not found"
-        assert "tester" not in roles
-
-    def test_convergence_md_has_medium_stage5_row_with_phase_auditor(self):
-        content = CONVERGENCE_MD.read_text()
-        roles = _medium_row(content, "Stage 5 (final audit)")
-        assert roles is not None, "Medium Stage 5 row not found"
         assert "phase-auditor" in roles
+
+    def test_convergence_md_medium_wave_row_lacks_tester_and_adversarial_lenses(self):
+        """Medium: tester ran at Stage 3; no new attack surface, so no red-team/architect."""
+        content = CONVERGENCE_MD.read_text()
+        roles = _medium_row(content, "Stage 5 review wave")
+        assert roles is not None, "Medium Stage 5 review-wave row not found"
+        for absent in ("tester", "red-team-reviewer", "architect-reviewer"):
+            assert absent not in roles, f"Medium wave must not include {absent}"
+
+    def test_convergence_md_medium_wave_conditional_cell_is_ux_only_for_ui(self):
+        content = CONVERGENCE_MD.read_text()
+        cells = _medium_row_cells(content, "Stage 5 review wave")
+        assert cells is not None, "Medium Stage 5 review-wave row not found"
+        assert "ux-reviewer" in cells[5] and "UI" in cells[5]
 
     # --- SKILL.md ---
 
@@ -189,9 +170,9 @@ class TestSkillContentIntegrity:
         assert announce_pos != -1, "Announce section not found"
         assert override_pos < announce_pos
 
-    def test_skill_md_phase_end_medium_annotation_present(self):
+    def test_skill_md_phase_end_has_no_reviewers(self):
         content = SKILL_MD.read_text()
-        assert "tester ran at Stage 3 and is NOT" in content
+        assert "There are **no phase-end reviewers**" in content
 
     def test_skill_md_stage6_medium_skip_section_present(self):
         content = SKILL_MD.read_text()

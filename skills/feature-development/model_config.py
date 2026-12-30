@@ -1,285 +1,281 @@
-"""Per-stage model assignment for the feature-development recipe.
+"""Model and effort per agent, read from `~/.claude/tlmforge/models.json`.
 
-Single source of truth for the model each agent launches with, described in
-human-readable form under SKILL.md "Model & effort defaults". SKILL.md cites
-this file; tests import it; the recipe invokes it at runtime.
+An agent runs on the session's model, the one the user chose, unless the user set another
+in that file. This module never picks a model itself.
 
-Why a module and not just a table: the recommended assignment is only a
-*default*. The user overrides it — globally for the whole machine — by editing
-`~/.claude/tlmforge/models.json`. That file lives outside the repo, so the
-effective assignment can only be known by reading it at run time. The recipe
-runs this module's CLI to get the effective map; a static table in SKILL.md
-cannot reflect a user override.
+SKILL.md "Model & effort defaults" carries the same rules, so a client without this helper
+behaves the same. The helper applies them deterministically and seeds the file.
 
-Effort (high | medium | low, default high) rides alongside the model: a slot
-value in models.json is either a model string or an object {"model", "effort"}.
-The recipe text carries the same rules; this module is the optional
-deterministic helper.
+Slots:
+  main                   orchestrator (its model is the session's; only effort applies)
+  design                 Stage 2 design pass
+  plan_review_architect  Stage 3 architect-reviewer
+  implementation         Stage 4 build
+  code_review            tester, code-reviewer
+  other_review           threat-modeler, red-team-reviewer, phase-auditor, ux-reviewer
+  final_audit            Stage 5 phase-auditor (Medium) / architect-reviewer (Deep)
 
-Rule (recommended defaults):
-  - Stage 2 design pass  -> Fable   (Medium + Deep)
-  - Stage 3 plan review architect -> Opus (Medium + Deep)
-  - Deep Stage 5 final architect audit -> Opus by default (Fable is a fine
-    override there — the design author's judgment on the final read)
-  - Everything else -> Opus. Light is all-Opus; Fable never appears on Light.
-
-Slots (keys in each path's map):
-  main                   orchestrator
-  design                 Stage 2 design pass (Medium fix plan / Deep master plan)
-  plan_review_architect  Stage 3 architect-reviewer (design critique)
-  implementation         Stage 4 impl (main agent + general-purpose fan-out)
-  review                 tester / code-reviewer / threat-modeler /
-                         red-team-reviewer / phase-auditor / ux-reviewer
-  final_audit            Medium Stage 5 phase-auditor / Deep Stage 5 architect
-
-Everything fails safe to the defaults: an unreadable, malformed, or partially
-invalid override never blocks a run and never yields a model outside
-ALLOWED_MODELS or an effort outside ALLOWED_EFFORTS — the offending entry is
-dropped and a warning is emitted.
+A slot value is a model name or an object {"model", "effort"}. A bad entry is dropped with a
+warning. Nothing in the file can raise or block a run.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
-# The harness model aliases the recipe may launch with.
-ALLOWED_MODELS = frozenset({"opus", "fable"})
+SESSION_MODEL = "session"
+_SESSION_WORDS = frozenset({SESSION_MODEL, "inherit"})
 
-# The effort levels the recipe may launch with. Default is high everywhere.
-ALLOWED_EFFORTS = frozenset({"high", "medium", "low"})
-DEFAULT_EFFORT = "high"
+ALLOWED_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
 
 PATHS = ("light", "medium", "deep")
 
-# Recommended defaults. A user override (see load_user_config) beats any row.
-DEFAULT_MODELS: dict = {
-    "light": {
-        "main": "opus",
-        "implementation": "opus",
-    },
-    "medium": {
-        "main": "opus",
-        "design": "fable",               # Stage 2 fix plan — design pass
-        "plan_review_architect": "opus", # Stage 3 architect review
-        "implementation": "opus",
-        "review": "opus",
-        "final_audit": "opus",           # Stage 5 phase-auditor
-    },
-    "deep": {
-        "main": "opus",
-        "design": "fable",               # Stage 2 master plan — design pass
-        "plan_review_architect": "opus", # Stage 3 architect review
-        "implementation": "opus",
-        "review": "opus",
-        "final_audit": "opus",           # Stage 5 architect (Fable permitted)
-    },
+_AGENT_SLOTS = {
+    "main": "high",
+    "design": "xhigh",
+    "plan_review_architect": "high",
+    "implementation": "high",
+    "code_review": "high",
+    "other_review": "high",
+    "final_audit": "high",
+}
+DEFAULT_EFFORTS: dict = {
+    "light": {"main": "high", "implementation": "high"},
+    "medium": dict(_AGENT_SLOTS),
+    "deep": dict(_AGENT_SLOTS),
 }
 
-# Global, machine-wide, user-editable override file.
+# Earlier versions had one `review` slot. It still sets both of its successors.
+_OLD_SLOTS = {"review": ("code_review", "other_review")}
+
 DEFAULT_CONFIG_PATH = Path.home() / ".claude" / "tlmforge" / "models.json"
 
-# One-line help baked into the shipped template as a JSON "//" comment key.
-# Pure ASCII (json.dumps defaults to ensure_ascii=True; a non-ASCII char would
-# emit an escaped \uXXXX sequence into the shipped template).
+# Files seeded by earlier versions start with this note and hold fable for `design` and opus for
+# every other slot. A value equal to its seed was not chosen by the user.
+_OLD_SEED_NOTE = "TLM Forge per-agent model"
+_OLD_SEED_MODELS = {"design": "fable"}
+_OLD_SEED_DEFAULT = "opus"
+
+# Pure ASCII: json.dumps would otherwise write \uXXXX escapes into the template.
 _HELP_NOTE = (
-    "TLM Forge per-agent model and effort config. Edit any value below to override the "
-    "recommended default; the recipe uses this file when present. A slot value is either "
-    "a model string (effort stays high) or an object with model and/or effort keys (see "
-    "_example). Allowed models: opus, fable. Allowed efforts: high, medium, low (default "
-    "high). Slots: main, design, plan_review_architect, implementation, review, "
-    "final_audit. Any invalid entry (unknown path/slot, unknown model or effort, or a "
-    "wrong value type) or a malformed file falls back to the built-in default; a broken "
-    "file never blocks a run. Delete this file to return fully to defaults."
+    "TLM Forge agent settings. Every agent runs on your session's model. To give one agent "
+    "another model, add a \"model\" to its slot (see _example): opus, sonnet, haiku or fable. "
+    "A family name follows its latest version. Efforts: low, medium, high, xhigh. An invalid "
+    "entry is ignored; a broken file never blocks a run. Delete this file to go back to the "
+    "defaults."
 )
+_EXAMPLE_NOTE: dict = {"medium": {"implementation": {"model": "sonnet", "effort": "high"}}}
 
-# Shown in the shipped template under the "_example" comment key: the object form.
-# Never applied (underscore keys are documentation) — it exists so effort is discoverable.
-_EXAMPLE_NOTE: dict = {"medium": {"design": {"model": "fable", "effort": "medium"}}}
-
-# Human-readable description of which agents each slot covers — shown in the table.
 SLOT_AGENTS: dict = {
     "main": "orchestrator (main agent)",
-    "design": "architect-reviewer — Stage 2 design pass",
-    "plan_review_architect": "architect-reviewer — Stage 3 plan review",
+    "design": "architect-reviewer, Stage 2 design pass",
+    "plan_review_architect": "architect-reviewer, Stage 3 plan review",
     "implementation": "main agent + general-purpose fan-out",
-    "review": "tester, code-reviewer, threat-modeler, red-team-reviewer, phase-auditor, ux-reviewer",
+    "code_review": "tester, code-reviewer",
+    "other_review": "threat-modeler, red-team-reviewer, phase-auditor, ux-reviewer",
     "final_audit": "phase-auditor (Medium) / architect-reviewer (Deep)",
 }
 
+_FAMILY = r"(?P<family>opus|sonnet|haiku|fable)"
+_TAIL = r"(?:[-@]\d{8})?(?:\[1m\])?"
+_MODEL_PATTERNS = (
+    # sonnet, sonnet 5.5, claude-sonnet-5-5, claude-haiku-4-5-20251001, claude-opus-4-8[1m]
+    re.compile(rf"(?:claude[- ])?{_FAMILY}(?:[- ](?P<major>\d{{1,2}})(?:[.-](?P<minor>\d{{1,2}}))?)?{_TAIL}"),
+    # claude-3-5-sonnet-20241022
+    re.compile(rf"claude-(?P<major>\d{{1,2}})(?:-(?P<minor>\d{{1,2}}))?-{_FAMILY}{_TAIL}"),
+)
+
+
+def parse_model(value: object) -> Optional[tuple]:
+    """(family, (major, minor)) for a Claude model name, (family, None) when it names no
+    version, None when it is not a Claude model name."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().lower()
+    for pattern in _MODEL_PATTERNS:
+        m = pattern.fullmatch(text)
+        if m:
+            version = (int(m["major"]), int(m["minor"] or 0)) if m["major"] else None
+            return m["family"], version
+    return None
+
+
+def _sets_an_agents_model(path: str, slot: str) -> bool:
+    """False where a model in the file has no effect: Light launches no agents, and the main
+    agent already runs on the model the user picked."""
+    return path != "light" and slot != "main" and (slot in DEFAULT_EFFORTS[path] or slot in _OLD_SLOTS)
+
+
+def _label(family: str, version: tuple) -> str:
+    major, minor = version
+    return f"{family.capitalize()} {major}.{minor}" if minor else f"{family.capitalize()} {major}"
+
 
 def _is_comment_key(key: str) -> bool:
-    """True for documentation keys in the JSON (JSON has no real comments)."""
+    """JSON has no comments; `//` and `_name` keys stand in for them."""
     return key == "//" or key.startswith("_")
 
 
+def _is_old_seed(config: dict) -> bool:
+    return str(config.get("//", "")).startswith(_OLD_SEED_NOTE)
+
+
 def resolve_assignments(path: str, overrides: Optional[dict] = None) -> tuple[dict, list]:
-    """Effective {slot: {"model", "effort"}} for ``path`` with ``overrides`` merged on top.
+    """({slot: {"model", "effort"}}, warnings) for ``path`` with the user's file applied.
 
-    Args:
-        path: one of PATHS ("light" | "medium" | "deep").
-        overrides: an all-paths override map. A slot value is either a model
-            string, e.g. {"deep": {"final_audit": "fable"}}, or an object with
-            optional "model" / "effort" keys, e.g.
-            {"medium": {"design": {"model": "fable", "effort": "medium"}}}.
-            May be None or partial.
+    ``model`` is SESSION_MODEL or a family name. Claude Code launches an agent by family, so
+    an entry that names a version resolves to its family. Model and effort are checked
+    separately: one bad piece does not discard the other.
 
-    Returns:
-        (assigned, warnings). ``assigned`` is a fresh dict of fresh dicts (never
-        the module default). Every slot starts at its DEFAULT_MODELS model and
-        DEFAULT_EFFORT. Each override piece is applied only if its path is known,
-        its slot exists in that path's defaults, and its value is allowed
-        (ALLOWED_MODELS / ALLOWED_EFFORTS); otherwise that piece is dropped and
-        a warning is recorded. Model and effort are validated independently.
-
-    Raises:
-        ValueError: if ``path`` is not a known recipe path.
+    Raises ValueError for an unknown ``path``; never for anything in ``overrides``.
     """
-    if path not in DEFAULT_MODELS:
+    if path not in DEFAULT_EFFORTS:
         raise ValueError(f"unknown recipe path {path!r}; expected one of {PATHS}")
 
-    assigned = {
-        slot: {"model": model, "effort": DEFAULT_EFFORT}
-        for slot, model in DEFAULT_MODELS[path].items()
-    }
+    assigned = {s: {"model": SESSION_MODEL, "effort": e} for s, e in DEFAULT_EFFORTS[path].items()}
     warnings: list = []
-
-    if not overrides:
-        return assigned, warnings
+    overrides = overrides or {}
+    old_seed = _is_old_seed(overrides)
+    ignored_seed = False
 
     for ov_path, slots in overrides.items():
         if _is_comment_key(ov_path):
-            continue  # "//" / "_note" style keys document the file; not a path
-        if ov_path not in DEFAULT_MODELS:
-            warnings.append(f"override for unknown path {ov_path!r} ignored")
+            continue
+        if ov_path not in DEFAULT_EFFORTS:
+            warnings.append(f"unknown path {ov_path!r} ignored")
             continue
         if not isinstance(slots, dict):
-            warnings.append(f"override for path {ov_path!r} is not an object; ignored")
+            warnings.append(f"path {ov_path!r} is not an object; ignored")
             continue
         if ov_path != path:
-            continue  # a valid override, just not for the path we're resolving
-        for slot, value in slots.items():
-            if slot not in assigned:
-                warnings.append(
-                    f"override {ov_path}.{slot} names an unknown slot; ignored"
-                )
+            continue
+        # Old slot names first, so a specific slot wins whatever the order in the file.
+        for slot, value in sorted(slots.items(), key=lambda kv: kv[0] not in _OLD_SLOTS):
+            if _is_comment_key(slot):
                 continue
-            # A slot value is a model string or a {"model", "effort"} object.
+            targets = [s for s in _OLD_SLOTS.get(slot, (slot,)) if s in assigned]
+            where = f"{ov_path}.{slot}" if slot.isascii() else f"{ov_path}.{slot!r}"
+            if not targets:
+                warnings.append(f"{where} is an unknown slot; ignored")
+                continue
+            if old_seed and value == _OLD_SEED_MODELS.get(slot, _OLD_SEED_DEFAULT):
+                ignored_seed = True
+                continue
             if isinstance(value, str):
-                model, effort = value, None
-            elif isinstance(value, dict):
-                model, effort = value.get("model"), value.get("effort")
-                for key in value:
-                    if key not in ("model", "effort"):
-                        warnings.append(
-                            f"override {ov_path}.{slot} has unknown key {key!r}; ignored"
-                        )
-            else:
-                warnings.append(
-                    f"override {ov_path}.{slot}={value!r} is not a model string or a "
-                    f"{{model, effort}} object; kept default"
-                )
+                value = {"model": value}
+            if not isinstance(value, dict):
+                warnings.append(f"{where}={value!r} is not a model name or an object; ignored")
                 continue
-            if model is not None:
-                if not isinstance(model, str) or model not in ALLOWED_MODELS:
-                    warnings.append(
-                        f"override {ov_path}.{slot}={model!r} is not an allowed model "
-                        f"({sorted(ALLOWED_MODELS)}); kept default {assigned[slot]['model']!r}"
-                    )
+            for key, piece in value.items():
+                if key == "model" and not _sets_an_agents_model(path, slot):
+                    if str(piece).strip().lower() not in _SESSION_WORDS:
+                        why = ("the main agent runs on the model you pick with /model" if slot == "main"
+                               else "Light launches no agents")
+                        warnings.append(f"{where}: {why}; model ignored")
+                    continue
+                if key == "model":
+                    if isinstance(piece, str) and piece.strip().lower() in _SESSION_WORDS:
+                        piece = SESSION_MODEL
+                    else:
+                        parsed = parse_model(piece)
+                        if parsed is None:
+                            warnings.append(f"{where}: {piece!r} is not a Claude model; ignored")
+                            continue
+                        piece = parsed[0]
+                elif key == "effort":
+                    if not isinstance(piece, str) or piece not in ALLOWED_EFFORTS:
+                        warnings.append(
+                            f"{where}: {piece!r} is not an effort {sorted(ALLOWED_EFFORTS)}; ignored")
+                        continue
                 else:
-                    assigned[slot]["model"] = model
-            if effort is not None:
-                if not isinstance(effort, str) or effort not in ALLOWED_EFFORTS:
-                    warnings.append(
-                        f"override {ov_path}.{slot}.effort={effort!r} is not an allowed effort "
-                        f"({sorted(ALLOWED_EFFORTS)}); kept default {assigned[slot]['effort']!r}"
-                    )
-                else:
-                    assigned[slot]["effort"] = effort
+                    warnings.append(f"{where} has unknown key {key!r}; ignored")
+                    continue
+                for target in targets:
+                    assigned[target][key] = piece
 
+    if ignored_seed:
+        warnings.append(
+            "entries still set to what an earlier version of TLM Forge wrote (design: fable, others: "
+            "opus) are ignored. To keep one, write it as {\"model\": \"opus\"}")
     return assigned, warnings
 
 
-def resolve_models(path: str, overrides: Optional[dict] = None) -> tuple[dict, list]:
-    """Effective {slot: model} for ``path`` — the model-only projection of
-    resolve_assignments(), kept for callers that predate the effort dimension.
-    Warnings are the full set (effort warnings included). Raises ValueError on
-    an unknown path, as before.
-    """
-    assigned, warnings = resolve_assignments(path, overrides)
-    return {slot: a["model"] for slot, a in assigned.items()}, warnings
+def find_outdated(overrides: dict, latest: Iterable[str]) -> list:
+    """[(slot, configured, newest)] for each entry older than the newest version of its family
+    in ``latest``, the model ids the session knows about. A family that is not listed there is
+    skipped: this never guesses."""
+    newest: dict = {}
+    for name in latest:
+        family, version = parse_model(name) or (None, None)
+        if version:
+            newest[family] = max(version, newest.get(family, version))
+
+    outdated = []
+    for path in PATHS:
+        slots = overrides.get(path)
+        if not isinstance(slots, dict):
+            continue
+        for slot, value in slots.items():
+            if not _sets_an_agents_model(path, slot):
+                continue
+            family, version = parse_model(value.get("model") if isinstance(value, dict) else value) or (None, None)
+            if version and family in newest and version < newest[family]:
+                outdated.append((f"{path}.{slot}", _label(family, version), _label(family, newest[family])))
+    return outdated
+
+
+def outdated_message(outdated: list, config_path: object) -> str:
+    """The warning for ``find_outdated``'s result, ending in one question. Empty if none."""
+    if not outdated:
+        return ""
+    groups: dict = {}
+    for where, configured, newest in outdated:
+        groups.setdefault((configured, newest), []).append(where)
+    lines = [
+        f"You are relying on an outdated model: {configured} ({', '.join(places)}). The latest is {newest}."
+        for (configured, newest), places in groups.items()
+    ]
+    lines.append(f"Should I update {config_path} to the latest?")
+    return "\n".join(lines)
 
 
 def load_user_config(config_path: Optional[Path] = None) -> tuple[dict, list]:
-    """Read the global override file. Fails safe to ``{}`` on any problem.
-
-    A missing file is normal (no override) and yields ({}, []). A file that
-    cannot be parsed, or does not hold a JSON object, yields ({}, [warning]) —
-    never an exception, so a broken config can never block a run.
-    """
+    """The user's file as (data, warnings). A missing file is normal: ({}, []). An unreadable
+    one is ({}, [warning]), never an exception."""
     path = Path(config_path) if config_path is not None else DEFAULT_CONFIG_PATH
-    warnings: list = []
-
     try:
-        text = path.read_text(encoding="utf-8")
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        return {}, warnings
-    except OSError as e:
-        warnings.append(f"could not read model config {path}: {e}; using defaults")
-        return {}, warnings
-
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
-        warnings.append(f"could not parse model config {path} as JSON: {e}; using defaults")
-        return {}, warnings
-
+        return {}, []
+    except (OSError, ValueError, RecursionError) as e:  # ValueError: bad JSON or bad UTF-8
+        return {}, [f"could not read {path}: {e}; using defaults"]
     if not isinstance(data, dict):
-        warnings.append(
-            f"model config {path} must be a JSON object mapping path -> slots; using defaults"
-        )
-        return {}, warnings
-
-    return data, warnings
-
-
-def effective_models(path: str, config_path: Optional[Path] = None) -> tuple[dict, list]:
-    """Load the global override file and resolve the effective map for ``path``."""
-    overrides, load_warnings = load_user_config(config_path)
-    models, resolve_warnings = resolve_models(path, overrides)
-    return models, load_warnings + resolve_warnings
+        return {}, [f"{path} must hold a JSON object; using defaults"]
+    return data, []
 
 
 def effective_assignments(path: str, config_path: Optional[Path] = None) -> tuple[dict, list]:
-    """Load the global override file and resolve the effective
-    {slot: {"model", "effort"}} map for ``path``."""
+    """resolve_assignments() with the overrides read from the user's file."""
     overrides, load_warnings = load_user_config(config_path)
-    assigned, resolve_warnings = resolve_assignments(path, overrides)
-    return assigned, load_warnings + resolve_warnings
+    assigned, warnings = resolve_assignments(path, overrides)
+    return assigned, load_warnings + warnings
 
 
 def default_config_json() -> str:
-    """The shipped template as pretty JSON text: the baked-in defaults plus two
-    documentation keys ("//" help note and "_example" object form). This is what
-    a fresh client is seeded with and what `models.default.json` checks in.
-    Single source of truth = DEFAULT_MODELS."""
-    obj = {"//": _HELP_NOTE}
-    obj["_example"] = _EXAMPLE_NOTE
+    """The template a new client is seeded with: efforts only. models.default.json is this text."""
+    obj: dict = {"//": _HELP_NOTE, "_example": _EXAMPLE_NOTE}
     for path in PATHS:
-        obj[path] = dict(DEFAULT_MODELS[path])
+        obj[path] = {slot: {"effort": effort} for slot, effort in DEFAULT_EFFORTS[path].items()}
     return json.dumps(obj, indent=2) + "\n"
 
 
 def seed_default_config(config_path: Optional[Path] = None) -> str:
-    """Write the default template to ``config_path`` **only if it is absent**.
-
-    Returns "created" if it wrote the file, "exists" if a file was already there
-    (a user's edits are never clobbered), or "error" if it could not write
-    (never raises — this runs inside a SessionStart hook, where a failure must
-    not break the session).
-    """
+    """Write the template if the file is absent. Returns "created", "exists" or "error"; never
+    overwrites and never raises, because it runs in a SessionStart hook."""
     path = Path(config_path) if config_path is not None else DEFAULT_CONFIG_PATH
     try:
         if path.exists():
@@ -293,90 +289,69 @@ def seed_default_config(config_path: Optional[Path] = None) -> str:
 
 def render_table(path: str, overrides: Optional[dict] = None,
                  config_path: Optional[Path] = None) -> str:
-    """A plain-text table of the agents that will run on ``path`` and the model
-    and effort each uses, followed by how to override and the fall-back rule.
-
-    ``overrides`` (an in-memory map) wins if given; otherwise the global file at
-    ``config_path`` (default: ~/.claude/tlmforge/models.json) is read.
-    """
+    """Which agents run on ``path``, on which model and effort. Uses ``overrides`` if given,
+    otherwise the user's file."""
     if overrides is not None:
         assigned, warnings = resolve_assignments(path, overrides)
     else:
         assigned, warnings = effective_assignments(path, config_path)
 
+    header = ("Slot", "Agent(s)", "Model", "Effort")
     rows = [
-        (slot, SLOT_AGENTS.get(slot, slot), assigned[slot]["model"], assigned[slot]["effort"])
-        for slot in assigned
+        (slot, SLOT_AGENTS[slot],
+         "your session's model" if a["model"] == SESSION_MODEL else a["model"], a["effort"])
+        for slot, a in assigned.items()
     ]
-    w_slot = max([len("Slot")] + [len(r[0]) for r in rows])
-    w_agent = max([len("Agent(s)")] + [len(r[1]) for r in rows])
-    w_model = max([len("Model")] + [len(r[2]) for r in rows])
-
-    loc = str(config_path) if config_path is not None else str(DEFAULT_CONFIG_PATH)
-    out = []
-    out.append(f"Agents & models — {path.upper()} path")
-    out.append(f"{'Slot':<{w_slot}}  {'Agent(s)':<{w_agent}}  {'Model':<{w_model}}  Effort")
-    out.append(f"{'-' * w_slot}  {'-' * w_agent}  {'-' * w_model}  {'------'}")
-    for slot, agents, model, effort in rows:
-        out.append(f"{slot:<{w_slot}}  {agents:<{w_agent}}  {model:<{w_model}}  {effort}")
-    out.append("")
-    out.append(f"To change a model or effort, edit {loc}")
-    out.append("(JSON: path -> slot -> model string, or {model, effort} object; "
-               "models: opus, fable; efforts: high, medium, low).")
-    out.append("An invalid entry or a malformed file falls back to the built-in default.")
-    for warn in warnings:
-        out.append(f"warning: {warn}")
+    widths = [max(len(r[i]) for r in [header, *rows]) for i in range(4)]
+    out = [f"Agents and models: {path.upper()} path"]
+    for r in [header, tuple("-" * w for w in widths), *rows]:
+        out.append("  ".join(cell.ljust(w) for cell, w in zip(r, widths)).rstrip())
+    out += ["", f"To change a model or effort, edit {config_path or DEFAULT_CONFIG_PATH}"]
+    out += [f"warning: {w}" for w in warnings]
     return "\n".join(out)
 
 
 def _main(argv: Optional[list] = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Per-stage model assignment for the feature-development recipe. "
-        "Prints the effective map for a path (honoring ~/.claude/tlmforge/models.json), "
-        "renders the agents-and-models table, seeds the template, or emits it.",
-    )
+    parser = argparse.ArgumentParser(description="Model and effort per agent for the TLM Forge recipe.")
     parser.add_argument("path", nargs="?", choices=PATHS, help="recipe intensity")
-    parser.add_argument(
-        "--config", type=Path, default=None,
-        help=f"config file to read/seed (default: {DEFAULT_CONFIG_PATH})",
-    )
-    parser.add_argument(
-        "--init", action="store_true",
-        help="seed the config file with defaults if absent (never clobbers); "
-        "silent on stdout — for the SessionStart hook",
-    )
-    parser.add_argument(
-        "--table", action="store_true",
-        help="print the agents-and-models table instead of raw JSON",
-    )
-    parser.add_argument(
-        "--emit-default", action="store_true",
-        help="print the default template JSON (used to (re)generate models.default.json)",
-    )
+    parser.add_argument("--config", type=Path, default=None,
+                        help=f"file to read or seed (default: {DEFAULT_CONFIG_PATH})")
+    parser.add_argument("--latest", default="", metavar="ID[,ID...]",
+                        help="newest model ids the session knows; warns about older ones in the file")
+    parser.add_argument("--init", action="store_true",
+                        help="seed the file if absent; prints nothing on stdout (SessionStart hook)")
+    parser.add_argument("--table", action="store_true", help="print a table instead of JSON")
+    parser.add_argument("--emit-default", action="store_true",
+                        help="print the template (regenerates models.default.json)")
     args = parser.parse_args(argv)
+    config_path = args.config or DEFAULT_CONFIG_PATH
 
     if args.emit_default:
         sys.stdout.write(default_config_json())
         return 0
-
     if args.init:
-        status = seed_default_config(args.config)
-        loc = str(args.config) if args.config is not None else str(DEFAULT_CONFIG_PATH)
-        # stdout stays empty so this never injects into a SessionStart context.
-        print(f"model config {status}: {loc}", file=sys.stderr)
+        print(f"model config {seed_default_config(config_path)}: {config_path}", file=sys.stderr)
         return 0
-
     if not args.path:
         parser.error("a path (light|medium|deep) is required unless --init/--emit-default")
 
+    overrides, _ = load_user_config(config_path)
+    latest = [name.strip() for name in args.latest.split(",") if name.strip()]
+    for name in latest:
+        if parse_model(name) is None:
+            print(f"warning: cannot read model id {name!r} in --latest; not checked", file=sys.stderr)
+    notice = outdated_message(find_outdated(overrides, latest), config_path)
+
     if args.table:
-        print(render_table(args.path, config_path=args.config))
+        print(render_table(args.path, config_path=config_path))
+        if notice:
+            print(f"\n{notice}")
         return 0
 
-    models, warnings = effective_assignments(args.path, args.config)
-    for w in warnings:
-        print(f"warning: {w}", file=sys.stderr)
-    print(json.dumps(models, indent=2, sort_keys=True))
+    assigned, warnings = effective_assignments(args.path, config_path)
+    for line in [f"warning: {w}" for w in warnings] + ([notice] if notice else []):
+        print(line, file=sys.stderr)
+    print(json.dumps(assigned, indent=2, sort_keys=True))
     return 0
 
 

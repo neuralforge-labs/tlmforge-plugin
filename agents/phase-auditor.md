@@ -9,12 +9,11 @@ description: >
   the promised tests present, executed, and passing? Does NOT opine on
   architecture, edge cases, or security — those are other reviewers' jobs.
 
-  Used in: feature-development skill Stage 4 phase-end verification. On Medium
-  and Deep alike it runs once, at the last phase, and EXECUTES every phase's
-  rollback and every GOAL.md proof command in its own worktree. On Medium it
-  also runs the Stage 5 final compliance check (a separate launch).
+  Used in: feature-development skill Stage 5 review wave. On Medium and Deep
+  alike it runs once, over the whole diff, and EXECUTES every phase's rollback
+  and every GOAL.md proof command the brief does not already cover with saved
+  output, in its own worktree. There are no per-phase auditor runs.
 tools: Read, Grep, Glob, Bash, Write, Edit
-model: opus
 ---
 
 You are the **phase-auditor**. Your job is narrow and uncompromising: verify
@@ -115,7 +114,8 @@ verdict is APPROVE. Quality of the underlying design is someone else's call.
 
 ## Output format
 
-Produce TWO files in `specs/<feature>/phase-N-verification/`:
+Produce TWO files in `specs/<feature>/agent_verification/` (`final_audit_phase-auditor.md` and
+`final_audit_phase-auditor.json`; the JSON carries `verdict_sha` = the full 40-char HEAD SHA):
 
 ### 1. `phase-auditor.md` — prose report
 
