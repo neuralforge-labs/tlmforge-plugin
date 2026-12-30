@@ -42,8 +42,9 @@ To unblock, one of:
         specs/<feature>/agent_verification/final_audit_<role>_psr_<HEAD>.json
   (b) Set TLMFORGE_HOOKS=0 to bypass enforcement for this session.
 
-Docs-only drift (.md/.json/.txt at mode 100644 under specs/ or docs/, or the
-root learnings.md) passes without a PSR.
+Docs-only drift (.md/.json/.txt at mode 100644 under specs/ or docs/, the diagram
+pages specs/<feature>/flow.html and flow.svg, the root .tlmforge.json, or the root
+learnings.md) passes without a PSR.
 """
 
 # Docs-only drift exemption. A path counts as documentation only when ALL hold:
@@ -52,7 +53,8 @@ root learnings.md) passes without a PSR.
 # scripts/ is never documentation — operator tooling is production-impact code.
 _DOC_EXTS = (".md", ".json", ".txt")
 _DOC_ROOTS = ("specs/", "docs/")
-_DOC_EXACT = ("learnings.md",)
+_DOC_EXACT = ("learnings.md", ".tlmforge.json")     # .tlmforge.json: settings the run itself saves
+_FLOW_PAGE_RE = re.compile(r'^specs/[^/]+/flow\.(?:html|svg)$')      # drawn by flow_page.py
 _DOC_MODE = "100644"
 # `git diff --raw -z --no-renames`: ":<old> <new> <sha> <sha> <status>\0<path>\0"
 _RAW_META_RE = re.compile(r'^:(\d{6}) (\d{6}) [0-9a-f]+\.* [0-9a-f]+\.* ([A-Z])\d*$')
@@ -77,6 +79,8 @@ def _run(cmd: list, cwd: str = None, capture: bool = True) -> subprocess.Complet
 def _is_doc_path(path: str, mode: str) -> bool:
     if mode != _DOC_MODE:
         return False
+    if _FLOW_PAGE_RE.match(path):
+        return True
     if not path.lower().endswith(_DOC_EXTS):
         return False
     return path in _DOC_EXACT or path.startswith(_DOC_ROOTS)

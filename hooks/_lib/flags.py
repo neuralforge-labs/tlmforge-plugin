@@ -34,6 +34,9 @@ BUILT_IN_DEFAULTS = {
     # next stage may start. This is the one that catches "it moved on without finishing" —
     # commit-time checks cannot, because by then the gate is hundreds of turns in the past.
     "stage_order_enforce": False,
+    # Holds merges and pushes to the default branch for the user's OK, in repos where nobody has
+    # chosen a release setting yet. A repo that has chosen one is enforced without this flag.
+    "release_gate_enforce": False,
 }
 
 # Bump only when this client learns to read a NEW response shape. A cache whose schema is

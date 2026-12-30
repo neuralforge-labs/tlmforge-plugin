@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0 (2026-12-30)
+
+- **Design pages you can comment on.** `flow_page.py` turns the design into a page of numbered boxes, and a picture for
+  GitHub. Opened locally, each box has a comment field and "Copy my comments".
+- **Proof that checks itself.** `proof_pack.py` lists every scenario and every test, overrules a pass its evidence
+  contradicts, flags evidence that changed after it was checked, and masks obvious secrets.
+- **You choose when it waits:** `build` and `release` in `.tlmforge.json`, with a personal `.tlmforge.local.json`.
+- **Behaviour change:** it now builds while you review the design, instead of waiting for a reply. Set
+  `"build": "wait"` for the old behaviour. It stops before releasing unless you say otherwise.
+
 ## Unreleased
 
 ### Fable designs and critiques the design on Medium too; Medium's auditor runs once

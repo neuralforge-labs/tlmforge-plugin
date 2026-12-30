@@ -73,6 +73,11 @@
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/enforce_design_gate.py",
             "timeout": 25
+          },
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/enforce_release_gate.py",
+            "timeout": 10
           }
         ]
       }

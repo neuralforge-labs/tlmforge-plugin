@@ -43,6 +43,29 @@ the work (Light / Medium / Deep) and runs the pipeline — spec → architecture
 TDD → adversarial review gates. Trivial one-liners are handled inline; say `be quick` to force
 the light path.
 
+## What you review, and when it waits
+
+- **The design, as a page.** Medium and Deep tasks come with a flowchart page: numbered boxes, what each one does, where
+  data is kept, and what the change affects. Comment on any box. Comments change the code as well as the diagram.
+- **The proof, as a page.** Every scenario with what was expected and what was seen, and every test by name. Anything that
+  could not be run for real is listed with the reason.
+
+You choose when it waits for you, in your repo's `.tlmforge.json`. You are asked once, on first use.
+
+```json
+{ "approvals": { "build": "proceed", "release": "wait" } }
+```
+
+| Setting | Default | Other value |
+|---|---|---|
+| `build` | `proceed`: shows the design and builds while you review | `wait`: builds nothing until you approve |
+| `release` | `wait`: stops before merging, deploying or publishing | `proceed`: releases without review (risky) |
+
+For your own values without changing the team's, put the same thing in `.tlmforge.local.json`, which stays out of git. You can
+also skip a wait once by saying so. A missing or broken file means the defaults.
+
+`TLMFORGE_DIAGRAM_PAGE=0` turns the diagram page off. `TLMFORGE_HOOKS=0` turns all enforcement off.
+
 ## Troubleshooting
 
 - **"not recognized yet"** — the license may still be activating (just subscribed). Wait a minute.
