@@ -15,7 +15,9 @@ FLOW.json (JSON object; unknown fields are refused so a typo can't hide a change
                         "name": str, "kept": str?}]?}],
    "edges": [{"from": id, "to": id, "label": str?}]?,
    "sequences": [{"title": str, "actors": [str],
-                  "messages": [{"from": actor, "to": actor, "text": str, "reply": bool?}]}]?}
+                  "messages": [{"from": actor, "to": actor, "text": str, "reply": bool?}]}]?,
+   "scenarios": [{"when": str, "expect": str,
+                  "state": "planned"|"written"|"passing"|"failing"}]?}
   Boxes are numbered in list order; "n" pins a number, the rest take the free ones.
   An unchanged box fed directly by a changed one is marked "Check this".
 
@@ -27,6 +29,7 @@ file loads anything. The comment fields are made by the page's script, only when
 is a local file or on localhost.
 
 Exit codes: 0 ok; 2 invalid input or unwritable output (one-line stderr, nothing written).
+If change.json (see arch_map.py) sits beside the flow, the page opens with that change marked on the architecture map.
 """
 import argparse
 import html
@@ -45,6 +48,8 @@ KINDS = ("start", "step", "decision", "end")
 CHANGES = ("new", "changed", "removed")
 WHERE = {"memory": "Memory", "database": "Database", "cache": "Cache", "queue": "Queue",
          "file": "File", "external": "Outside service"}
+MAX_SCENARIOS = 200
+STATES = {"planned": "Planned", "written": "Written", "passing": "Passing", "failing": "Failing"}
 MARKS = {"new": "New", "changed": "Changes", "removed": "Removed", "check": "Check this"}
 
 
@@ -182,9 +187,15 @@ def _sequence(s, i):
     return {"title": title, "actors": actors, "messages": messages}
 
 
+def _scenario(s, i):
+    dot = _obj(s, "scenarios[%d]" % i, ("when", "expect", "state"))
+    return {"when": _text(s["when"], dot + "when", 300), "expect": _text(s["expect"], dot + "expect", 300),
+            "state": _pick(s["state"], dot + "state", tuple(STATES))}
+
+
 def validate(raw):
     """Return a clean copy with numbers and marks filled in, or raise FlowError."""
-    _obj(raw, "flow", ("feature", "title", "version", "boxes"), ("edges", "sequences"))
+    _obj(raw, "flow", ("feature", "title", "version", "boxes"), ("edges", "sequences", "scenarios"))
     flow = {"feature": _text(raw["feature"], "feature", 80),
             "title": _text(raw["title"], "title", 120),
             "version": _int(raw["version"], "version", 9999)}
@@ -203,6 +214,8 @@ def validate(raw):
     flow["boxes"], flow["edges"] = boxes, edges
     flow["sequences"] = [_sequence(s, i) for i, s in enumerate(
         _list(raw.get("sequences", []), "sequences", MAX_SEQUENCES))]
+    flow["scenarios"] = [_scenario(s, i) for i, s in enumerate(
+        _list(raw.get("scenarios", []), "scenarios", MAX_SCENARIOS))]
     return flow
 
 
@@ -1163,23 +1176,38 @@ def _sequence_html(seq):
                _esc("Sequence: " + seq["title"]), "".join(front + art)))
 
 
-def render_html(flow):
+_SCENARIO_CSS = """.scs{list-style:none;margin:0;padding:0;max-width:75ch}
+.sc{padding:10px 0;border-top:1.5px solid var(--line);overflow-wrap:anywhere}.sc p{margin:0}
+.sc b{display:inline-block;margin-right:8px;padding:0 9px;border:1.5px solid currentColor;border-radius:20px;
+font-size:12.5px;line-height:19px;color:var(--dim)}.sc .passing{color:var(--ac)}.sc .failing{color:var(--reml)}
+"""
+
+
+def _scenarios_html(items):
+    rows = "".join('<li class="sc"><p><b class="%s">%s</b>%s</p><p>Expected: %s</p></li>'
+                   % (s["state"], STATES[s["state"]], _esc(s["when"]), _esc(s["expect"])) for s in items)
+    return '<section><h2>What is tested</h2><ul class="scs">%s</ul></section>' % rows
+
+
+def render_html(flow, map_part=("", "", "")):
+    """`map_part`: CSS, HTML and script of the architecture map, shown first (see arch_map.py)."""
     lay = layout(flow)
-    css = _CSS + "@media(max-width:%dpx){.hint{display:block}}\n" % (lay.width + 32)
+    css = _CSS + (_SCENARIO_CSS if flow["scenarios"] else "") + "@media(max-width:%dpx){.hint{display:block}}\n" % (lay.width + 32)
     key = "".join('<li><span class="%s"></span>%s</li>' % (m, _esc(name)) for m, name in _legend(flow))
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<title>%s</title><style>%s</style></head>\n"
-        '<body data-feature="%s"><header><h1>%s</h1><p>%s, design v%d</p></header>\n<main>'
+        '<body data-feature="%s"><header><h1>%s</h1><p>%s, design v%d</p></header>\n<main>%s'
         '<section><h2>Flowchart</h2><ul class="key">%s</ul>'
         '<p class="hint">Swipe the chart sideways to see all of it.</p>'
         '<div class="scroll" tabindex="0" role="region" aria-label="Flowchart">%s</div></section>\n%s'
         "</main><footer></footer><script>%s</script></body></html>\n"
-        % (_esc(flow["title"]), css, _esc(flow["feature"]), _esc(flow["title"]), _esc(flow["feature"]),
-           flow["version"], key, _chart_html(flow, lay),
-           "\n".join(_sequence_html(s) for s in flow["sequences"]), _JS))
+        % (_esc(flow["title"]), css + map_part[0], _esc(flow["feature"]), _esc(flow["title"]), _esc(flow["feature"]),
+           flow["version"], map_part[1], key, _chart_html(flow, lay),
+           "\n".join([_sequence_html(s) for s in flow["sequences"]]
+                     + ([_scenarios_html(flow["scenarios"])] if flow["scenarios"] else [])), map_part[2] + _JS))
 
 
 # -- the picture -------------------------------------------------------
@@ -1354,6 +1382,20 @@ def write_all(files):
                 os.unlink(tmp)
 
 
+def map_part(flow_path):
+    """The feature's change on the architecture map, when change.json sits beside the flow."""
+    path = os.path.join(os.path.dirname(os.path.abspath(flow_path)), "change.json")
+    if not os.path.exists(path):
+        return "", "", ""
+    import arch_map
+    try:
+        _, m, change = arch_map.load_change(arch_map.project_root(os.path.dirname(path)), path)
+        why = "<p>%s</p>" % _esc(change["why"]) if change.get("why") else ""
+        return arch_map.CSS + ".am{--am-bg:var(--bg)!important}\n", "<section><h2>On the architecture map</h2>%s%s</section>\n" % (why, arch_map.section(m, change)), arch_map.JS
+    except arch_map.MapError as e:
+        raise FlowError("change.json: %s" % e)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("flow")
@@ -1361,12 +1403,13 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         flow = load(args.flow)
+        on_map = map_part(args.flow)
     except (OSError, ValueError, RecursionError, FlowError) as e:
         why = e.strerror if isinstance(e, OSError) and e.strerror else str(e)
         print("flow_page: invalid flow: %s" % " ".join(why.split()), file=sys.stderr)
         return 2
     out_dir = os.path.abspath(args.out_dir or os.path.dirname(os.path.abspath(args.flow)))
-    files = [(os.path.join(out_dir, "flow.html"), render_html(flow)),
+    files = [(os.path.join(out_dir, "flow.html"), render_html(flow, on_map)),
              (os.path.join(out_dir, "flow.svg"), render_svg(flow))]
     if os.path.realpath(args.flow) in [os.path.realpath(p) for p, _ in files]:
         print("flow_page: the output would overwrite the input file", file=sys.stderr)

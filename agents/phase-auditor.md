@@ -58,17 +58,18 @@ Walk the diff's changed files. For each file NOT in the spec's "in scope" list:
 Walk the spec's "Tests to be added" list. For each promised test:
 - Does it exist in the diff? (CRITICAL if missing)
 - Is it at the right layer (unit / integration / E2E)? (HIGH if mismatched)
-- Did it actually run? Did it pass? Run the test runner yourself to confirm,
-  or grep `phase-N-evidence.md` for the run output. (CRITICAL if missing or
-  failing)
+- Did it actually run? Did it pass? Look it up by name in the saved full-suite
+  run the brief cites, or in `phase-N-evidence.md`. (CRITICAL if it is in neither, or failing)
 
 Then check the broader test-execution discipline:
 - Does `phase-N-evidence.md` include actual test runner output, not just a
   claim of "tests pass"? (HIGH if missing)
 - Does it include the FULL pre-existing test suite result (the no-regression
   check)? (HIGH if missing)
-- If evidence claims numbers (e.g. "42 passed"), do they match what you see
-  when you run the suite yourself? (CRITICAL on mismatch)
+- If the last phase's evidence claims full-suite numbers (e.g. "42 passed"), do
+  they match the saved full-suite run? (CRITICAL on mismatch) Earlier phases
+  record impacted tests only: their counts are not expected to match. A higher
+  saved count explained by tests committed after that phase is not a mismatch.
 
 ### 3. Verification criteria
 
@@ -84,20 +85,31 @@ If the spec includes a "Rollback" section with promised commands or steps:
 - Did the implementation preserve the documented rollback path? (HIGH if
   irreversible artifacts landed without being documented)
 
-### 5. Execution (last phase, Deep path)
+### 5. Execution (Stage 5 review wave, Medium and Deep)
 
-When the launch prompt says this is the last phase, reading is not enough —
-you execute. In your own worktree — the exact form, because a rollback dirties
+In the review wave reading is not enough — you execute. In your own worktree — the exact form, because a rollback dirties
 its tree: `WT=$(mktemp -d)` · `git worktree add --detach "$WT" HEAD` · work ·
 `git worktree remove --force "$WT"` · `git worktree prune`; never the
 orchestrator's tree:
 - Run every phase's Rollback-table action, in reverse phase order, and confirm
-  the tree returns to the pre-feature state the table promises.
-- Run every GOAL.md "How it will be proven" command verbatim.
+  the tree returns to the pre-feature state the table promises. Then run only
+  the existing tests of the code it changed back.
+- Run verbatim every GOAL.md "How it will be proven" command whose saved output
+  the brief does not cite. Never run the full suite.
 - Report each as `executed-pass`, `executed-fail` (CRITICAL — a rollback that
   does not roll back is the finding this role exists for), or
   `not-executable` with the exact command and why (a denied shell form is
   `blocked:<command>`, not a retry).
+
+### The change on the architecture map
+
+Only when `specs/<feature>/change.json` exists. It is part of the promise: it names every component, part, boundary,
+place where data is kept and switch that is new, changed or removed.
+- Run `python3 <plugin-dir>/skills/feature-development/arch_map.py spill specs/<feature>/change.json --base <feature-start-sha>`.
+  A component it names changed without being in the design. (HIGH)
+- For each new or changed boundary, open the code it points to. Is the call there, does it go through what the design says,
+  and is what crosses it what the design says? (HIGH if not)
+- Look in the diff for calls into another component, stored data and switches that the design doesn't show. (HIGH)
 
 ## What you do NOT check
 
@@ -136,13 +148,13 @@ Produce TWO files in `specs/<feature>/agent_verification/` (`final_audit_phase-a
 
 | Promised test | Present? | Layer | Passing? |
 |---|---|---|---|
-| test_x_empty_payload | ✓ | unit | ✓ (verified by re-running suite) |
+| test_x_empty_payload | ✓ | unit | ✓ (in the saved suite run) |
 | test_y_concurrent     | ✗ | — | CRITICAL: missing |
 
 Test discipline:
 - phase-N-evidence.md test run output present: YES/NO
 - Full pre-existing suite output present: YES/NO
-- Numbers match live re-run: YES/NO (or note mismatch)
+- Numbers match the saved suite run: YES/NO (or note mismatch)
 
 ## Verification criteria
 
@@ -204,11 +216,14 @@ JSON validating against `~/.claude/skills/feature-development/review_schema.json
 - **DO_NOT_SHIP:** any CRITICAL — promised file missing, promised test
   missing/failing, evidence claims don't match reality.
 
+If the phase document links to a short plan (`README.md`), read that plan's Goal and scope, Changes, Tests, and Rollback and proof
+as the promise.
+
 ## Self-rules
 
-1. **Run the test suite yourself if the spec mentions tests.** Don't trust
-   evidence.md alone. The cross-check (your live re-run vs the documented
-   claim) is the most valuable thing you do.
+1. **Execute the rollbacks; cite the suite.** Don't trust evidence.md alone:
+   check its full-suite numbers against the saved full-suite run. Do not run the full
+   suite again. No saved run at `head_sha` is a CRITICAL finding.
 2. **If you cannot determine "promised" from the spec** (vague language, no
    explicit scope list), flag MEDIUM: "phase-N-spec.md doesn't clearly define
    scope; verifier cannot audit promise-vs-delivered without a contract."

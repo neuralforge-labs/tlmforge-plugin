@@ -171,6 +171,7 @@ You are CONDITIONAL — only invoked when UI files are in scope. The launch prom
 
 ### Stage 3, Round 1 (cold review of plan — only if plan describes UI work)
 Standard plan-review mode. Output `ux_review.{md,json}` per the convergence schema.
+Review by reading. You may check one claim with a short command. Do not run the test suite, and do not build or break a copy.
 
 ### Stage 3, Round 2 or 3 (iterative review)
 Launch prompt provides: `iteration: 2` (or 3), `round_minus_1_findings_path: agent_verification/round-1-ux-reviewer.json`, `fixes_path: agent_verification/round-1-fixes.md`.

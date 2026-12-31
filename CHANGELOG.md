@@ -1,35 +1,89 @@
 # Changelog
 
-## 0.13.0 (2026-12-31)
-
-### Team rules
-
-A team can keep a rule in its own git repo and have it checked before every `git commit` or `git push` in a
-Medium or Deep run: `warn` prints a message, `block` stops the commit. A rule can check that a design was
-published first. Off until you pin a rules repo; see "Team rules" in the README.
-
-### Your model, everywhere
-
-Every agent now runs on the model you chose for the session; nothing is pinned to Opus any more. A model you set yourself in
-`~/.claude/tlmforge/models.json` is respected, and you are told when it names an outdated version.
-
-### Reviewers follow the current recipe
-
-The reviewer instructions in this plugin were older than the recipe the server sends: they still described a review after every
-phase, with the full test suite rerun each time. They now match it: one review at the end, using the saved test run. If you
-accept known leftovers at the end of a run, the commit check lets documentation changes through instead of asking for a new review.
-
-## 0.12.0 (2026-12-30)
-
-- **Design pages you can comment on.** `flow_page.py` turns the design into a page of numbered boxes, and a picture for
-  GitHub. Opened locally, each box has a comment field and "Copy my comments".
-- **Proof that checks itself.** `proof_pack.py` lists every scenario and every test, overrules a pass its evidence
-  contradicts, flags evidence that changed after it was checked, and masks obvious secrets.
-- **You choose when it waits:** `build` and `release` in `.tlmforge.json`, with a personal `.tlmforge.local.json`.
-- **Behaviour change:** it now builds while you review the design, instead of waiting for a reply. Set
-  `"build": "wait"` for the old behaviour. It stops before releasing unless you say otherwise.
-
 ## Unreleased
+
+### One map of the system, and every change drawn on it
+
+- **`docs/ARCHITECTURE.md` opens with a picture** of every component and what crosses between them. Each component folds open
+  on the same page: its parts, where it keeps data, its switches, and its neighbours. An HTML page shows the same map, where
+  components open in place and the lines stay attached.
+- **You review a change on that same map**, before the code: new, changed and removed components, parts, connections, stored data
+  and switches, with "Touches 4 of 13 components" on top.
+- **A script keeps it true.** It names files and functions that are gone, code no component covers, and components whose code
+  changed without being in the design. What nobody compared since a change says "may be outdated".
+- **Any coding agent can follow it.** With your yes, a short note goes into `AGENTS.md` and `CLAUDE.md`.
+- **An existing `ARCHITECTURE.md` is left alone** until you agree. Then every word moves to `docs/architecture/notes/`.
+
+### Faster runs
+
+- **Planning is reading.** The planner and the plan reviewers no longer build throwaway copies of the feature.
+- **Building starts at once on Deep.** The tester's cases are added when they arrive; every critical and high one
+  has a test before the final review.
+- **One reviewer breaks the real code on purpose** in the final review, to check that the tests notice: `tester` on
+  Deep, `code-reviewer` on Medium. The phase-auditor no longer repeats the full test suite.
+- **You see the minutes.** Every status line shows them, and `STATUS.md` has a "Time per step" table. They are information,
+  never a limit.
+- **Small features get a one-page plan**, written by the agent that already read the code. A bigger or riskier change
+  (stored data, sign-in, permissions, payments, anything irreversible) still gets the full plan. The same reviewers check both.
+- **It no longer asks which cases to test.** The design shows "What is tested" instead: every scenario in plain words, what
+  should happen, and whether it is planned, written, passing or failing. Add one at any time and it is tested first.
+
+### Diagrams you can comment on, proof that checks itself, and you choose when it waits
+
+- **Diagram page.** Every Medium and Deep design comes with a page: numbered boxes, what each one does,
+  where data is kept and for how long, and what the change affects. Comment on any box; comments change the
+  code as well as the diagram. On claude.ai when available, otherwise a local page. Pro also puts
+  the picture on the GitHub issue, one per design version.
+- **Proof for any software, checked.** Every scenario is on the proof page: passed live, failed live, unclear, or
+  not run live with the reason. The agent opens each item; `proof_pack.py` overrules a pass its evidence
+  contradicts. Every test is listed by name, new ones marked. Obvious secrets are masked.
+- **Approval settings** in `.tlmforge.json`: `build` (`proceed` by default) and `release` (`wait` by default), with a
+  personal override in `.tlmforge.local.json`.
+- **Behaviour change:** by default the agent now builds while you review the design, instead of waiting for
+  a reply. Set `"build": "wait"` for the old behaviour. New: it stops before releasing.
+- `enforce_stage_order.py` no longer counts tool results or background notices as your reply.
+
+### Team rules: ready for the public plugin
+
+- **Address guard on macOS.** `verify_at: https://010.0.0.5/` reads as a public address in octal and as
+  `10.0.0.5` to macOS. The guard judged only the octal reading, so internal addresses got through on a
+  Mac. A numeric host with a leading zero is now refused.
+- **Python 3.9.** One unquoted `str | None` made both team-rules hooks crash at import on the Python that
+  ships with macOS, on every Bash call, with or without team rules. A test now checks every shipped file.
+- **No cost when unused.** Without a pinned policy source, `enforce_policy.py` leaves before loading the
+  network stack: about 150 ms per Bash call down to 50 ms.
+- **Warnings are shown.** A `warn` rule wrote only to stderr, which Claude Code hides when a hook exits 0,
+  so nobody saw it. It now sends a `systemMessage`. So does a first sync that fails.
+- **`git -C dir commit` and `git -c k=v commit`** skipped every rule. Options before the verb are now
+  understood, and `-C` is judged by the repo it points at.
+- **IPv6.** The address guard also refuses site-local (`fec0::/10`) and 6to4 (`2002::/16`) addresses.
+
+### One build, one review wave, one fix wave — then stop (review-waves)
+
+A Deep session ran 12 hours and ~$1,200 because nothing in the recipe ended the fix → re-review
+loop: every MEDIUM was fixed, reviewers were told to be hostile, and Hook 3 demanded a fresh
+reviewer pair after every post-audit code change. Across 24 features the data was clear —
+plan-review reviewers raised 3–8 CRITICAL/HIGH findings per run, phase-end reviewers 0.5–1.2,
+post-fix re-reviews 0.0–0.9.
+
+- **No phase-end reviewers.** Phases are commit units. Stage 3 plan review is unchanged.
+- **One review wave** at Stage 5, in parallel, on the final diff (Medium: code-reviewer +
+  executing phase-auditor; Deep: + tester, red-team, architect). Reviewers report only what breaks
+  a stated criterion or would fail in production, and cite one saved proof run.
+- **One fix wave**: CRITICAL/HIGH only, test-first. MEDIUM/LOW go to a residual list in
+  STATUS.md. At most two review rounds; the cap is a count of waves, never a time or token budget.
+- **Hook 3** gains a recorded accepted-residual exit (`accepted_residual.json`, anchored at the
+  accepted HEAD, docs-only drift passes, requires a quote from a real user message). PSR is one
+  regression-only reviewer.
+- **Test economics**: impacted tests while iterating; full suite at end of build and at HEAD;
+  expensive proofs once per HEAD SHA.
+- **Wave status lines**: one non-blocking line at each wave boundary.
+- **Proof pack**: every Medium and Deep run ends with a working version, visual proof and
+  before/after artifacts on one HTML page (`specs/<feature>/proof/index.html`, gitignored). The
+  optional `skills/feature-development/proof_pack.py` builds it.
+
+Removed: `test_checkpoint_format.py` (the checkpoint format no longer exists) and the starter-tier
+rewrite of anti-pattern #6 in the build tooling (the new text is tier-neutral).
 
 ### Fable designs and critiques the design on Medium too; Medium's auditor runs once
 
