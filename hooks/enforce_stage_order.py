@@ -93,7 +93,7 @@ MSG_NOT_WAITED = """\
 This repo is set to wait for approval before building ("build": "wait" in .tlmforge.json or
 .tlmforge.local.json), and this turn continued straight past the design.
 
-End the turn after the block and the two questions, and wait for a reply.
+End the turn after the block and the question, and wait for a reply.
 
 {bypass}
 """

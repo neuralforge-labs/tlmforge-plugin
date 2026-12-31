@@ -47,6 +47,9 @@ the light path.
 
 - **The design, as a page.** Medium and Deep tasks come with a flowchart page: numbered boxes, what each one does, where
   data is kept, and what the change affects. Comment on any box. Comments change the code as well as the diagram.
+- **The change, on one map of your system.** The page opens with every component and what crosses between them. Anything new,
+  changed or removed is marked: components, their parts, connections, stored data and switches. It says how many components
+  the change touches. Open a component to see inside it.
 - **The proof, as a page.** Every scenario with what was expected and what was seen, and every test by name. Anything that
   could not be run for real is listed with the reason.
 
@@ -65,6 +68,19 @@ For your own values without changing the team's, put the same thing in `.tlmforg
 also skip a wait once by saying so. A missing or broken file means the defaults.
 
 `TLMFORGE_DIAGRAM_PAGE=0` turns the diagram page off. `TLMFORGE_HOOKS=0` turns all enforcement off.
+
+## The architecture map
+
+`docs/architecture/map.json` describes your system: at most 12 components, what is inside each, and every boundary between them. Two
+pages are made from it: `docs/ARCHITECTURE.md`, which GitHub shows as diagrams with a fold-out per component, and
+`docs/architecture/index.html`, where components open in place.
+
+A script compares the map with your code. It names files and functions that are gone, code that no component covers, and
+components that changed without being in the design you saw. It can't tell whether a description is good; a reviewer checks that.
+
+**Already have an `ARCHITECTURE.md`?** It is left alone. You are asked once, and if you agree every word of it moves to
+`docs/architecture/notes/`. You are also asked whether a short note may go into `AGENTS.md` and `CLAUDE.md`, so that other coding
+agents keep the map too.
 
 ## Team rules (optional)
 

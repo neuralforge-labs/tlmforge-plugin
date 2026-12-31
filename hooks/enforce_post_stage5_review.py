@@ -55,7 +55,7 @@ To unblock, one of:
       changed after the acceptance needs (a) again.
 
 Docs-only drift (.md/.json/.txt at mode 100644 under specs/ or docs/, the diagram
-pages specs/<feature>/flow.html and flow.svg, the root .tlmforge.json, or the root
+pages specs/<feature>/flow.html and flow.svg, docs/architecture/index.html, the root .tlmforge.json, or the root
 learnings.md) passes without a PSR.
 """
 
@@ -66,7 +66,8 @@ learnings.md) passes without a PSR.
 _DOC_EXTS = (".md", ".json", ".txt")
 _DOC_ROOTS = ("specs/", "docs/")
 _DOC_EXACT = ("learnings.md", ".tlmforge.json")     # .tlmforge.json: settings the run itself saves
-_FLOW_PAGE_RE = re.compile(r'^specs/[^/]+/flow\.(?:html|svg)$')      # drawn by flow_page.py
+# drawn by flow_page.py and arch_map.py
+_FLOW_PAGE_RE = re.compile(r'^(?:specs/[^/]+/flow\.(?:html|svg)|docs/architecture/index\.html)$')
 _DOC_MODE = "100644"
 # `git diff --raw -z --no-renames`: ":<old> <new> <sha> <sha> <status>\0<path>\0"
 _RAW_META_RE = re.compile(r'^:(\d{6}) (\d{6}) [0-9a-f]+\.* [0-9a-f]+\.* ([A-Z])\d*$')

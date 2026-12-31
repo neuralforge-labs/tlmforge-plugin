@@ -21,6 +21,8 @@ Every role runs on the session's model unless the user set another (SKILL.md "Mo
 - `tester`: edge cases + emits the `tester_edge_cases.json` carryover artifact at Round 1
 - `threat-modeler`: design-time trust-boundary violations
 
+All of them review by reading: no test suite, no building or breaking a copy. The build starts as soon as they are launched.
+
 `expected_roles` is read from this table **per stage**: the default column for the stage, and a
 conditional role only when its condition holds. A missing sidecar for an expected role is still a
 meta CRITICAL (`check_convergence.py`). There are no phase-end reviewers: reviewing every phase measured
@@ -28,8 +30,8 @@ as the lowest-yield spend (0.5–1.2 CRITICAL/HIGH per reviewer run, against 3�
 and each review gate is a place a fix loop can start.
 
 **Stage 5 — why one parallel wave (background, warm-started from `agent_verification/stage5_brief.md`):** every lens reads the final diff at the same time, once. After the wave: one fix wave (CRITICAL/HIGH only), at most two review rounds in total (see SKILL.md "Stopping rule").
-- `code-reviewer`, `tester`: pattern, TDD and coverage on the full diff; the tester cites the saved suite run.
-- `phase-auditor`: promise-vs-delivered by **execution** — rollbacks and GOAL.md proofs in its own worktree; the one real catch (a rollback that did not roll back) came from running it.
+- `code-reviewer`, `tester`: pattern, TDD and coverage on the full diff; both cite the saved suite run. Exactly one breaks the code on purpose: `tester` on Deep, `code-reviewer` on Medium.
+- `phase-auditor`: promise-vs-delivered by **execution** — rollbacks, the existing tests of the code they change back and GOAL.md proofs in its own worktree, never the full suite; the one real catch (a rollback that did not roll back) came from running it.
 - `red-team-reviewer`: adversarial impl-time attack on the full diff. Single shot.
 - `architect-reviewer`: holistic + cross-phase design check. NOT a re-derivation of design from scratch — focuses on inter-phase consistency, accumulated design debt, irreversible operations that slipped through.
 
@@ -257,7 +259,7 @@ These are NOT review JSON sidecars — they're inputs the next stage reads to av
 
 | Artifact | Produced by | Consumed by | Purpose |
 |---|---|---|---|
-| `agent_verification/tester_edge_cases.json` | tester at Stage 3 Round 1 | main Claude at Stage 4 (scenario seed for TDD); tester at Stage 4 phase-end (coverage validation) | Avoid re-enumerating edge cases 3× across stages |
+| `agent_verification/tester_edge_cases.json` | tester at Stage 3 Round 1 | main Claude during Stage 4 (adds the missing tests); tester at Stage 5 (checklist, and what to break) | Avoid re-enumerating edge cases 3× across stages |
 | `agent_verification/round-N-fixes.md` | main Claude after each Stage 3 round | reviewers at Stage 3 round N+1 (verify-your-findings) | Tells round N+1 reviewers what changed and why |
 | `phase-N-verification/round-N-fixes.md` | main Claude after each phase-end round | reviewers at phase-end round N+1 | Same pattern as Stage 3 fixes |
 | `phase-N-state.md` (existing) | main Claude at phase start | Stage 4.6 phase-end agents (anchors the diff baseline) | Records `git_sha:` so reviewers diff from the right commit |
@@ -273,6 +275,8 @@ These are NOT review JSON sidecars — they're inputs the next stage reads to av
       "id": "EC1",
       "title": "<short>",
       "surface": "<file or area>",
+      "severity": "critical | high | medium | low",
+      "suggested_layer": "unit | integration | e2e",
       "expected": "<expected behavior>",
       "test_stub": "<runnable code or pseudocode>",
       "source": "design" | "impl"   // "design" set by Stage 3 tester; "impl" set by main Claude if scenario surfaced during impl
@@ -281,7 +285,7 @@ These are NOT review JSON sidecars — they're inputs the next stage reads to av
 }
 ```
 
-Main Claude UPDATES this file in place during Stage 4 — when implementation surfaces a scenario Stage 3 missed, append with `source: "impl"`. Phase-end tester reads the full set (design + impl).
+Main Claude UPDATES this file in place during Stage 4 — when implementation surfaces a scenario Stage 3 missed, append with `source: "impl"`. The Stage 5 tester reads the full set (design + impl).
 
 This prevents the convergence script from reading a half-written JSON.
 

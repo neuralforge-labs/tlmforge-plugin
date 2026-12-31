@@ -147,6 +147,8 @@ After your analysis, you MUST:
 
 ### 1. Detect test runner
 
+Skip this step at Stage 3 (you review a plan) and in the Stage 5 review wave (you cite the saved run).
+
 Run in order, stop at first match:
 ```bash
 ls pyproject.toml setup.py 2>/dev/null | head -1  # Python
@@ -181,14 +183,16 @@ echo ${TLMFORGE_FEATURE_DIR:-}
 
 Write two files:
 - `tester_review.md` — findings with severity + test stubs
-- `tester_coverage.md` — raw coverage output + uncovered line ranges
+- `tester_coverage.md` — raw coverage output + uncovered line ranges (only when step 1 ran)
 
 ### 4. Stage-specific behavior
 
 The launch prompt will indicate which stage you're invoked at. Adjust your output and inputs accordingly:
 
 #### Stage 3, Round 1 (cold review of plan)
-- Read spec_audit.md + README.md only. No code exists yet.
+- At Stage 3 judge a short plan (one page, for a small change) by the same bar; its length and its shorter template are not findings.
+- Read spec_audit.md, README.md and the existing code they touch. The build may have started: judge the plan, not half-built code. Code before the build: `git show <start SHA>:<path>`.
+- Review by reading. You may check one claim with a short command. Do not run the test suite, and do not build or break a copy.
 - Output `tester_review.md` + `tester_review.json` as usual.
 - **ALSO** emit `tester_edge_cases.json` — the carryover artifact that Stage 4 reads:
 
@@ -199,6 +203,7 @@ The launch prompt will indicate which stage you're invoked at. Adjust your outpu
   "produced_by": "tester-stage-3-round-1",
   "edge_cases": [
     {"id": "EC1", "title": "<short title>", "surface": "<file or area>",
+     "severity": "critical | high | medium | low", "suggested_layer": "unit | integration | e2e",
      "expected": "<expected behavior>", "test_stub": "<runnable code or pseudocode>",
      "source": "design"}
   ]
@@ -206,8 +211,8 @@ The launch prompt will indicate which stage you're invoked at. Adjust your outpu
 ```
 
 Every CRITICAL/HIGH edge case you raise in findings gets a corresponding entry here.
-This file is read at Stage 4 (by main Claude as the scenario seed) and at Stage 4 phase-end
-(by you, in coverage-validation mode). Do not skip this artifact.
+The build does not wait for this file: main Claude adds the missing tests when it arrives, and you
+read it again at Stage 5. Do not skip this artifact.
 
 #### Stage 3, Round 2 or 3 (iterative review)
 - Launch prompt will provide: `iteration: 2` (or 3), `round_minus_1_findings_path: agent_verification/round-1-tester.json`, `fixes_path: agent_verification/round-1-fixes.md`.
@@ -219,8 +224,9 @@ This file is read at Stage 4 (by main Claude as the scenario seed) and at Stage 
 #### Stage 5 review wave (full-diff scan — single shot, no per-phase runs)
 - Launch prompt provides the brief (`agent_verification/stage5_brief.md`) and the full diff scope `<feature-start-sha>..HEAD`. There are no per-phase tester runs: you read the whole feature once.
 - Read `agent_verification/tester_edge_cases.json` (from Stage 3 round 1) as the scenario floor. For each edge case: is there a test covering it in the diff? At which layer (unit / integration / E2E)? Is the test passing?
-- **Cite the saved suite run in the brief; do not re-run the suite.** Cross-check its counts against the phase evidence files. If evidence says "42 passed" but the saved run shows failures or a different count → CRITICAL.
+- **Cite the saved suite run in the brief; do not re-run the suite.** Cross-check the last phase's full-suite counts against it: failures or a different count → CRITICAL. Earlier phases record impacted tests only. A higher saved count explained by tests committed after that phase is not a mismatch.
 - New scenarios surfaced during impl (marked `source: "impl"` in `tester_edge_cases.json` by main Claude) — verify they're tested too.
+- **Break the code on purpose.** You are the only reviewer who does. In your own worktree, make exactly one small break in the real code for each GOAL.md criterion, user test case, CRITICAL/HIGH edge case and test that passed at once, and no others. Put them all in one script. First the chosen tests must pass on unbroken code. Then, per break: `git checkout -- .`, apply it, check the file changed, run only the tests that should notice. Only a failed assertion counts as caught, not a syntax, import or setup error. A break no test notices is HIGH for a criterion, user test case or CRITICAL edge case, else MEDIUM. List each break with the test that caught it, and each criterion that has no code to break.
 - Report only what breaks a stated criterion or would fail in production; an edge case that needs an input nobody sends is LOW.
 - This is the last gate before live verification. Treat anything HIGH+ as a hard block.
 - Output to `agent_verification/final_audit_tester.{md,json}`; the JSON carries `verdict_sha` = the full 40-char HEAD SHA.

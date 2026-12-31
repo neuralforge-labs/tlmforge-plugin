@@ -200,6 +200,8 @@ Launch prompt provides the brief (`agent_verification/stage5_brief.md`) and the 
 - Apply your full code-review checklist (TDD, patterns, security, logic, no dead code) to the full diff.
 - Report only what breaks a stated criterion (GOAL.md) or would fail in production. A corner case that needs an input nobody sends is LOW. Do not keep hunting once the criteria and production paths are covered.
 - Do not re-run the suite; cite the saved run in the brief.
+- A test added for a late edge case may pass at once: its proof is the Stage 5 break, not RED.
+- **On Medium only, break the code on purpose** (on Deep the `tester` does). In your own worktree, make exactly one small break in the real code for each GOAL.md criterion, user test case, CRITICAL/HIGH edge case in `round-1-tester.md` and test that passed at once, and no others. Put them all in one script. First the chosen tests must pass on unbroken code. Then, per break: `git checkout -- .`, apply it, check the file changed, run only the tests that should notice. Only a failed assertion counts as caught, not a syntax, import or setup error. A break no test notices is HIGH for a criterion, user test case or CRITICAL edge case, else MEDIUM. List each break with the test that caught it, and each criterion that has no code to break.
 - Output to `agent_verification/final_audit_code-reviewer.{md,json}`; the JSON carries `verdict_sha` = the full 40-char HEAD SHA.
 
 ### Stage 5 (final audit on full diff)

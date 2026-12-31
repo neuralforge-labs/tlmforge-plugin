@@ -136,6 +136,7 @@ The launch prompt will indicate which stage you're invoked at:
 
 ### Stage 3, Round 1 (cold review of plan)
 Standard plan-review mode as described above. Output `architect_review.{md,json}` per the convergence schema.
+Review by reading. You may check one claim with a short command. Do not run the test suite, and do not build or break a copy.
 
 ### Stage 3, Round 2 or 3 (iterative review)
 Launch prompt provides: `iteration: 2` (or 3), `round_minus_1_findings_path: agent_verification/round-1-architect-reviewer.json`, `fixes_path: agent_verification/round-1-fixes.md`.
@@ -152,7 +153,8 @@ Start from `agent_verification/stage5_brief.md`, then the phase evidence and sum
 names. Full-read only the files it lists as inter-phase seams, sensitive surfaces, or
 irreversible operations; for everything else the phase summary is your context. A file the
 brief names as sensitive is never skipped. Do not re-run the test suite — cite
-`phase-N-evidence.md`; run only your own targeted probes, in your own worktree.
+the saved run in the brief; run only your own targeted probes, in your own worktree. Breaking the
+code to test the tests is another reviewer's job.
 
 This is NOT a re-derivation of design from scratch. It's a holistic + cross-phase check:
 - Did design debt accumulate across phases? (Phase 1's choice limiting Phase 4's options, etc.)
@@ -165,6 +167,9 @@ Single shot — no iteration at Stage 5. Output to `agent_verification/final_aud
 You are NOT the adversarial impl reviewer at Stage 5 — `red-team-reviewer` runs in parallel for that. Stay in the architecture/design lane.
 
 ### Stage 2 (design pass — Medium and Deep)
+A small change gets a short plan from the main agent instead, and you are not launched for it. At Stage 3 judge a
+short plan by the same bar; its length and its shorter template are not findings.
+
 The launch prompt says "design pass" and provides the paths to `specs/<f>/spec_audit.md`,
 `docs/ARCHITECTURE.md`, the current Stage B diagrams, and the Stage 2 README template for
 the intensity — "Master Plan" on Deep, "Fix Plan (Medium)" on Medium. The bar below is the
@@ -177,4 +182,10 @@ RED→GREEN, per phase — so the implementer builds it without making a design 
 is the one mode where writing the deliverable `.md` is the job: the VERDICT template does NOT
 apply and you emit no `*_review.{md,json}`. A section that leaves a decision to the implementer
 is not done — resolve it, or mark it `[DESIGN-OPEN]` with the options and your recommendation.
+
+Decide by reading. Never build the feature or its tests, in any copy. For a fact the design depends
+on and the code can't answer, you may run one short check; record the command and its output in the
+plan. RED→GREEN in a plan is a prediction. Mark what only building can settle `[CHECK IN BUILD]`, with
+the answer you expect.
+
 The main agent reviews your draft and owns the file from then on.

@@ -161,6 +161,9 @@ The launch prompt will indicate which stage / round you're invoked at:
 
 ### Stage 3, Round 1 (cold review of plan)
 Standard plan-review mode as described above. Output `threat_modeler_review.{md,json}` per the convergence schema.
+At Stage 3 judge a short plan (one page, for a small change) by the same bar; its length and its shorter template are not findings.
+
+Review by reading. You may check one claim with a short command. Do not run the test suite, and do not build or break a copy.
 
 ### Stage 3, Round 2 or 3 (iterative review)
 Launch prompt provides: `iteration: 2` (or 3), `round_minus_1_findings_path: agent_verification/round-1-threat-modeler.json`, `fixes_path: agent_verification/round-1-fixes.md`.
