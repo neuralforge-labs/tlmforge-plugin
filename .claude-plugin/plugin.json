@@ -1,11 +1,31 @@
 {
   "name": "tlmforge",
   "description": "Production-grade feature development for Claude Code — spec-driven, adversarial multi-agent review, phase-gated TDD. One command: /tlmforge:build. Methodology served from the licensed TLM Forge brain.",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "author": {
     "name": "neuralforge-labs",
     "url": "https://github.com/neuralforge-labs"
   },
   "repository": "https://github.com/neuralforge-labs/tlmforge-plugin",
-  "license": "MIT"
+  "license": "MIT",
+  "userConfig": {
+    "memory": {
+      "type": "boolean",
+      "title": "Memory",
+      "default": true,
+      "description": "Remembers the rules you give Claude, like \"use pnpm\", so you don't have to repeat them in the next conversation. It reads what you type, in the background, with your Claude plan (up to about $1 a day)."
+    },
+    "memory_in_memx": {
+      "type": "boolean",
+      "title": "Keep my rules in MemX",
+      "default": true,
+      "description": "MemX is our own memory service. Your rules follow you to your other computers. It gets the rules, and your message when it has to find the ones that fit. Turn this off to keep them on this computer only."
+    },
+    "memory_per_repo": {
+      "type": "boolean",
+      "title": "Keep each repo separate",
+      "default": false,
+      "description": "Off: a rule you give in one repo also holds in the other repos of the same owner, and never for another owner. On: it holds only in the repo where you said it."
+    }
+  }
 }

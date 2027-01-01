@@ -8,6 +8,10 @@
         "X-TLM-License-Key": "${TLM_LICENSE_KEY}",
         "X-TLM-Device": "${TLM_DEVICE_ID}"
       }
+    },
+    "tlm-memory": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/tlm_memory_server.py"]
     }
   }
 }

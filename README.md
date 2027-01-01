@@ -82,6 +82,42 @@ components that changed without being in the design you saw. It can't tell wheth
 `docs/architecture/notes/`. You are also asked whether a short note may go into `AGENTS.md` and `CLAUDE.md`, so that other coding
 agents keep the map too.
 
+## Memory
+
+Say "use pnpm" or "one commit per PR from now on" once, and Claude still knows it in the next conversation. Memory is on by default.
+The first time, one line tells you so. After that, one line tells you each rule it remembered: `Remembered for all github.com/acme repos: "Use pnpm."`
+
+| | |
+|---|---|
+| **What it learns from** | What you type to Claude. Not files, commits, web pages, pasted text or Claude's own words |
+| **What a rule is** | One plain sentence, written by Claude from your words. If its sentence doesn't fit what you typed, your own words are the rule. What you typed around it stays on your computer |
+| **Where a rule holds** | In all repos of the owner where you said it, or only in that repo if you said so. Never for another owner. Rules about how Claude talks to you hold everywhere, unless they may name a client |
+| **Where it is kept** | In MemX, our own memory service, so it follows you to your other computers. A copy in `~/.tlmforge/memory` works without a connection |
+| **What MemX gets** | The rules, the names of their repos, and your message when it has to find the rules that fit (only once you have more rules than fit into one prompt). Passwords and keys we recognise are masked before |
+| **What it costs** | Claude reads what you typed, and the last 300 characters of its own reply before it, in the background, with your plan and model. Up to about $1 a day per computer, at API prices |
+
+Ask in plain words: `what do you remember?` · `remember: …` · `forget that` · `delete everything you remember`.
+
+**Switches**, under `/plugin` → Installed → tlmforge → Configure options. They take effect when you restart Claude Code, in every open window:
+
+| Switch | Default | |
+|---|---|---|
+| Memory | on | Off: nothing is read or shown, and nothing new is sent |
+| Keep my rules in MemX | on | Off: this computer only. Rules that are in MemX already stay there until you delete them |
+| Keep each repo separate | off | On: a rule holds only in the repo where you said it |
+
+Good to know:
+- MemX merges rules that say the same and replaces the ones you changed your mind about. It can get that wrong, so you are told when it changed a rule or no longer keeps one on its own. Say the rule again, or `forget that`.
+- Your rules belong to the license in `~/.claude/settings.json`. If a project sets another one, nothing is sent there.
+- In a folder without git, a rule holds in that folder only, not in the folders below it.
+- A forgotten or deleted rule is hidden in MemX and no longer used. To have it erased there too, write to hello@tlmforge.dev.
+- Text pasted without Claude Code's paste marker counts as typed by you.
+- A fork counts as its own owner. Two projects cloned from one starter repo count as one until you change their remote address.
+- A rule given inside a slash command isn't learned. Say it in a normal message. Messages over 4,000 characters are not learned from.
+- A project folder somebody sends you can name any repo as its own in `.git/config`, and would then see that repo's rules. Open such folders only if you trust them.
+- Any program you run can read the copy on your computer, as it can read the rest of your home folder. Claude Code's own logs and memory files are separate.
+- Settings: `TLMFORGE_MEMORY_DAILY_USD=0.5` (lower limit; $1 is the most), `TLMFORGE_MEMORY_MODEL=haiku` (reader's model), `TLMFORGE_HOOKS=0` (all hooks off). Not on Windows yet.
+
 ## Team rules (optional)
 
 Keep one rule in a git repo your team controls, and TLM Forge checks it before every `git commit` or
