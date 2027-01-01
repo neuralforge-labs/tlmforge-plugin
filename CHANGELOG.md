@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Memory: Claude keeps the rules you give it
+
+- **On by default.** Say "use pnpm" once, and Claude knows it in the next conversation. One line tells you that it is on, and one line
+  tells you each rule it remembered. Three switches under `/plugin`: memory, keep my rules in MemX, keep each repo separate.
+- **Kept in MemX**, with a copy on your computer that works without a connection. Your rules follow you to your other computers.
+- **Clients are kept apart.** A rule holds in the repos of the owner where you said it. Only rules about how Claude talks
+  to you hold everywhere, and only if they name no client.
+- **Only what you typed becomes a rule.** Pasted text, files, web pages and Claude's own words don't count. Passwords and keys we recognise are masked.
+- Ask in plain words: "what do you remember?", "forget that", "delete everything you remember".
+- The unfinished team memory from before is removed (`hooks/memory_capture.py`, `hooks/memory_digest.py`, `mcp/memx_memory_server.py`). It was never part of the
+  released plugin.
+
 ### One map of the system, and every change drawn on it
 
 - **`docs/ARCHITECTURE.md` opens with a picture** of every component and what crosses between them. Each component folds open
