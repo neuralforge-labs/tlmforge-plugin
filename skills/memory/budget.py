@@ -4,7 +4,8 @@ reports the usage limit. What isn't read today is read by a later pass.
 import os
 import time
 
-MAX_DAILY_USD = 1.0
+from . import tuning
+
 PAUSE_SEC = 3600
 _PAUSE_KEY = "distill_paused_until"
 
@@ -15,11 +16,12 @@ def _today() -> str:
 
 def daily_cap() -> float:
     """A setting can lower the limit but not raise it: a repo's settings can set the variable too."""
+    most = tuning.daily_usd()
     try:
-        usd = float(os.environ.get("TLMFORGE_MEMORY_DAILY_USD") or MAX_DAILY_USD)
+        usd = float(os.environ.get("TLMFORGE_MEMORY_DAILY_USD") or most)
     except ValueError:
-        usd = MAX_DAILY_USD
-    return min(usd, MAX_DAILY_USD) if usd >= 0 else MAX_DAILY_USD  # "nan" is not >= 0
+        usd = most
+    return min(usd, most) if usd >= 0 else most  # "nan" is not >= 0
 
 
 def record(store, cost_usd) -> None:

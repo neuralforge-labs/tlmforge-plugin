@@ -38,7 +38,8 @@ MCP server — approve it.
 
 ## Using it
 
-Just run **`/tlmforge:build`** on any real coding task (feature, fix, refactor). It classifies
+Claude uses it on every coding task (feature, fix, refactor), and you can start it yourself with
+**`/tlmforge:build`**. To do a task without it, say so: "don't use TLM Forge for this". It classifies
 the work (Light / Medium / Deep) and runs the pipeline — spec → architecture sync → phase-gated
 TDD → adversarial review gates. Trivial one-liners are handled inline; say `be quick` to force
 the light path.
@@ -116,7 +117,7 @@ Good to know:
 - A rule given inside a slash command isn't learned. Say it in a normal message. Messages over 4,000 characters are not learned from.
 - A project folder somebody sends you can name any repo as its own in `.git/config`, and would then see that repo's rules. Open such folders only if you trust them.
 - Any program you run can read the copy on your computer, as it can read the rest of your home folder. Claude Code's own logs and memory files are separate.
-- Settings: `TLMFORGE_MEMORY_DAILY_USD=0.5` (lower limit; $1 is the most), `TLMFORGE_MEMORY_MODEL=haiku` (reader's model), `TLMFORGE_HOOKS=0` (all hooks off). Not on Windows yet.
+- Settings: `TLMFORGE_MEMORY_DAILY_USD=0.5` (lower limit; $1 is the most), `TLMFORGE_MEMORY_MODEL=haiku` (reader's model; Sonnet by default), `TLMFORGE_HOOKS=0` turns off the checks during a run, not memory: that has its own switch under `/plugin`. Not on Windows yet.
 
 ## Team rules (optional)
 

@@ -1,6 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 (2027-01-02)
+
+### Mandatory, without the nagging
+
+- TLM Forge stays mandatory for coding tasks. **To do a task without it, say so**, for example "don't use TLM Forge for this".
+- The reminder on every message and before every edit is gone (`load_feature_dev_skill.py`, `enforce_skill_invoked.py`,
+  `mark_skill_invoked.py`). The skill says it once.
+- A task is sized once. Before, the recipe said to size every message, also questions and status messages.
+- **A small standalone script is now Light**: tests, but no review agents. Before, anything new went through all seven stages.
+- The checks during a run are unchanged, and memory stays on by default.
+- Memory no longer starts its reader for scripts (`claude -p`, CI).
+
+### Memory: your own Claude decides
+
+- **Claude Sonnet, on your plan, finds your rules and decides which older rule a new one replaces.** MemX keeps them as they are and no longer
+  decides that again with a small model of its own. An older rule stays if a part of it still holds and the new one doesn't say it.
+- **At most 30 rules about the work come with a message**, the ones closest to it, and each only once in a conversation.
+- Claude no longer says that a rule is "not saved for future sessions" while memory is keeping it.
+- Which model reads, how many rules are shown and the daily limit can change from our server, within fixed limits (never more than $1 a day). `TLMFORGE_MEMORY_MODEL` and `TLMFORGE_MEMORY_DAILY_USD` still come first.
+- `TLMFORGE_HOOKS=0` no longer switches memory off. It is for the checks that block; memory has its own switch under `/plugin`.
+- A rule isn't stored by itself if its words are Claude's and none of them is yours.
+
+## 0.15.0 (2027-01-01)
 
 ### Memory: Claude keeps the rules you give it
 
@@ -13,6 +35,8 @@
 - Ask in plain words: "what do you remember?", "forget that", "delete everything you remember".
 - The unfinished team memory from before is removed (`hooks/memory_capture.py`, `hooks/memory_digest.py`, `mcp/memx_memory_server.py`). It was never part of the
   released plugin.
+
+## 0.14.0 and before
 
 ### One map of the system, and every change drawn on it
 

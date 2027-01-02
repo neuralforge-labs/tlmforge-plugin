@@ -103,10 +103,13 @@ def _write_atomically(doc):
         raise
 
 
-def refresh():
-    """Refresh the cache if needed. Never raises, never clobbers a good cache on failure."""
+def refresh(hooks_off_too=False):
+    """Refresh the cache if needed. Never raises, never clobbers a good cache on failure.
+
+    `hooks_off_too`: for memory, which TLMFORGE_HOOKS=0 leaves on.
+    """
     try:
-        if is_hooks_disabled():
+        if is_hooks_disabled() and not hooks_off_too:
             return
 
         key = (os.environ.get("TLM_LICENSE_KEY") or "").strip()

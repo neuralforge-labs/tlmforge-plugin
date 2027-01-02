@@ -18,18 +18,17 @@ SYNC_SOON = 60               # with something to send
 MAX_TOLD = 3                 # lines for the developer per prompt; the rest come with the next one
 SEARCH_WAIT = 1.5            # of the three seconds this hook has
 SEARCH_AGAIN = 300           # after no answer
+FRESH = 300
 GETS = "MemX gets the rules, and your message when it has to find the ones that fit."
+# Else Claude says that a rule is "not saved for future sessions", and offers to write it into a file.
+KEEPS = ("⟦TLM Forge memory is on. Rules the developer types are found in the background and kept for later conversations. So don't tell them that a rule isn't saved, and don't offer to write it into a file "
+         "for that. Don't say that it is stored already either, unless a memory tool said so.⟧")
 _NOTICE = re.compile(r"\s*(?:<(?:task-notification|agent-message|teammate-message|cross-session-message|system-reminder)\b|\[SYSTEM NOTIFICATION)", re.I)
-
-
-def _interactive() -> bool:
-    entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT") or ""
-    return bool(entry) and not entry.startswith("sdk") and not os.environ.get("CI")
 
 
 def _begin(settings) -> str:
     """The line that says memory is on, once per computer."""
-    if not _interactive():
+    if not hook.interactive():
         return ""
     in_memx = settings.memx and memx.theirs()
     if not state.start(time.time(), memx=in_memx):
@@ -40,7 +39,7 @@ def _begin(settings) -> str:
 
 def _news(settings) -> str:
     """What changed about where the rules are kept. Said before it happens."""
-    if not (settings.memx and memx.key() and _interactive()):
+    if not (settings.memx and memx.key() and hook.interactive()):
         return ""
     if not memx.theirs():
         return ("TLM Forge memory: another TLM Forge license is set here than the one your rules are kept under, so nothing is sent to MemX. The rules on this computer still work. "
@@ -57,7 +56,7 @@ def _told(db, place, per_repo) -> str:
     out = [f'Remembered for {rules.where(r)}: "{r.text}"' + (f' This replaces: "{r.replaces}"' if r.replaces else "") for r in new]
     if out:
         out[-1] += ' Say "forget that" to drop it.'
-    out += [f'MemX found this rule covered by another one, and no longer keeps it on its own: "{t}"' for t in folded[-MAX_TOLD:]]
+    out += [f'No longer kept on its own, because another rule covers it or it was dropped on another computer: "{t}"' for t in folded[-MAX_TOLD:]]
     if arrived:
         out.append(f'{arrived} rule{"s" if arrived > 1 else ""} from your other computers. Ask "what do you remember?" to see them.')
     if gone:
@@ -66,7 +65,7 @@ def _told(db, place, per_repo) -> str:
 
 
 def _closest(prompt: str, log: str, found: list, place, per_repo: bool, s: dict) -> list:
-    """Ids of the rules closest to what they typed: MemX's answer first, then our own word count. Notes in `s` when MemX didn't answer."""
+    """Ids of the rules closest to what they typed: as MemX finds them, else by our own word count. Notes in `s` when MemX didn't answer."""
     if not prompt:           # after a compaction
         prompt = next((m.text for m in said.recent(log, 1, quick=True)), "")
     query = said.redact(said.own(prompt)).strip()[:said.MAX_MESSAGE]
@@ -75,7 +74,10 @@ def _closest(prompt: str, log: str, found: list, place, per_repo: bool, s: dict)
         s["no_answer"] = s.get("no_answer", 0) if time.time() - s.get("no_answer", 0) <= SEARCH_AGAIN else time.time()
         return rules.by_words(prompt, found)
     ids = {r.mid: r.id for r in found if r.mid}
-    return [*(r.id for r in found if not r.mid), *(ids[m] for m in mids if m in ids), *rules.by_words(prompt, found)]
+    near = [ids[m] for m in mids if m in ids]
+    # MemX can't find a rule in its first seconds, and never one that it failed to index. Those come from here.
+    fresh = [r.id for r in found if not r.mid or time.time() - r.said_at < FRESH]
+    return [*fresh, *near, *rules.by_words(prompt, found, common=bool(near))]
 
 
 def handle(p: dict) -> dict:
@@ -90,23 +92,24 @@ def handle(p: dict) -> dict:
         return {}
     if not session or not cwd or _NOTICE.match(prompt):
         return {}
+    knows = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": KEEPS}} if event and hook.interactive() else {}
     if not state.since():
         line = _begin(settings)
-        return {"systemMessage": line} if line else {}
+        return {**knows, "systemMessage": line} if line else {}
     ready, news = sync.possible(), "" if compact else _news(settings)
     if event == "SessionStart" and not compact:
         if ready:
             hook.start_sync(session)     # so that rules from another computer are here when they have typed
-        return {"systemMessage": news} if news else {}
+        return {**knows, **({"systemMessage": news} if news else {})}
 
     place = places.find(cwd)
     if not place:
         return {}
     s, now = state.session(session), time.time()
-    if not compact and log and now - s.get("started", 0) >= PASS_EVERY:
+    if not compact and log and hook.interactive() and now - s.get("started", 0) >= PASS_EVERY:
         hook.start_pass(session, log)
     last, pending, shown = s.get("place"), s.get("pending"), set(s.get("shown") or [])
-    parts, line, chosen, waiting = [], "", [], False
+    parts, line, chosen, waiting = [KEEPS] if compact and knows else [], "", [], False
     moved = last and last not in (place.repo, place.local)
     if moved and shown:
         parts.append(f"⟦Now in {places.label(place.repo)}. Rules shown earlier in this conversation don't apply here.⟧")
@@ -121,7 +124,7 @@ def handle(p: dict) -> dict:
                 chosen = rules.choose(found, shown, _closest(prompt, log, found, place, settings.per_repo, s))
             if chosen:
                 parts.append(rules.show(chosen, place, len({r.id for r in found} - shown - {r.id for r in chosen})))
-            if _interactive() and not compact:
+            if hook.interactive() and not compact:
                 line = _told(db, place, settings.per_repo)
     except (FileNotFoundError, sqlite3.Error, rules.Newer) as e:
         chosen, waiting = [], type(e) is sqlite3.DatabaseError      # nothing learned yet, or not readable now: the prompt goes on without rules; a damaged file is filled again by the sync

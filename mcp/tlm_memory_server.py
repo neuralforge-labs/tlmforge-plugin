@@ -52,7 +52,7 @@ TOOLS = [
           rule={**_TEXT, "description": "The rule as one plain sentence that makes sense on its own, in their language, with every condition and exception. Add nothing. If it doesn't fit their words, those are stored."},
           quote={**_TEXT, "description": "Their exact words, from one of their messages in this conversation: the part that states the rule and makes sense on its own."},
           holds={**_TEXT, "enum": ["repo", "owner", "you"], "description": "repo: they said it is for this repo only. you: it is only about how you talk to them. owner: otherwise; it then holds in all repos of this owner."},
-          same_as={**_TEXT, "description": "Id of the remembered rule this one replaces."}),
+          same_as={**_TEXT, "description": "Id of the remembered rule this one takes the place of: it repeats it, or the old one is no longer true. That one is deleted, so leave this out if a part of it still holds and isn't in the new rule."}),
     _tool("memory_forget", "Drop remembered rules when the developer says to forget one or that it is wrong. Get the ids from memory_list or the shown rules.",
           ["ids"], ids={"type": "array", "items": _TEXT}),
     _tool("memory_delete_all", "Delete everything memory stored. Only when the developer plainly asks for that."),
@@ -149,7 +149,7 @@ def call(name: str, args: dict, use_id: str) -> dict:
             raise Refused("Memory is switched off in this environment.")
         ticket = tickets.take(name, args, use_id)
         if not ticket:
-            raise Refused("Memory can't tell which conversation this is. It needs TLM Forge's hooks to be on. Try once more.")
+            raise Refused("Memory can't tell which conversation this is. It needs Claude Code's hooks to be on. Try once more.")
         text, bad = getattr(Call(ticket), name)(args), False
     except said.NoRule as e:
         text, bad = f"Not stored: {e}.", True

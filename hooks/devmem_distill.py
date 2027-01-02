@@ -10,7 +10,7 @@ from skills.memory import hook, state  # noqa: E402
 
 def handle(p: dict) -> dict:
     session, log = hook.text(p, "session_id"), hook.text(p, "transcript_path")
-    if session and log and state.settings().on and state.since() and os.path.exists(log):
+    if session and log and hook.interactive() and state.settings().on and state.since() and os.path.exists(log):
         hook.start_pass(session, log)
     return {}
 
