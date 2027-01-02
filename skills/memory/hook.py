@@ -5,8 +5,6 @@ import subprocess
 import sys
 import time
 
-from hooks._lib.env import is_hooks_disabled
-
 from . import state
 
 SWITCHES = "/plugin → Installed → tlmforge → Configure options"
@@ -19,7 +17,14 @@ def text(payload: dict, key: str) -> str:
 
 
 def enabled() -> bool:
-    return state.SUPPORTED and not is_hooks_disabled() and not os.environ.get("TLMFORGE_MEMORY_CHILD")
+    """TLMFORGE_HOOKS=0 doesn't count here: it is for the checks that block. Memory has its own switch."""
+    return state.SUPPORTED and not os.environ.get("TLMFORGE_MEMORY_CHILD")
+
+
+def interactive() -> bool:
+    """A person is typing here. Not so in a script's `claude -p`, which has no rules to learn."""
+    entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT") or ""
+    return bool(entry) and not entry.startswith("sdk") and not os.environ.get("CI")
 
 
 def run(handle) -> None:

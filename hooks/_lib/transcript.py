@@ -2,8 +2,6 @@ import json
 import re
 from typing import Optional
 
-from skills import is_recipe_skill
-
 
 def load_transcript_entries(path: str) -> list:
     """Load all parseable JSONL entries from the transcript file."""
@@ -31,32 +29,6 @@ def find_last_user_index(entries: list) -> Optional[int]:
         if entries[i].get("type") == "user":
             return i
     return None
-
-
-def skill_invoked_since(entries: list, since: int) -> bool:
-    """Return True if a feature-development recipe Skill call appears at or after `since`.
-
-    Accepted names come from `skills.is_recipe_skill` — this function hard-coded a single
-    spelling and stopped matching when the install namespace changed, which made the advisory
-    reminder fire on every turn even after the skill had run.
-    """
-    for entry in entries[since:]:
-        if entry.get("type") != "assistant":
-            continue
-        content = entry.get("message", {}).get("content", [])
-        if not isinstance(content, list):
-            continue
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            if block.get("type") != "tool_use":
-                continue
-            if block.get("name") != "Skill":
-                continue
-            inp = block.get("input", {})
-            if isinstance(inp, dict) and is_recipe_skill(inp.get("skill")):
-                return True
-    return False
 
 
 # Tools whose result IS the user answering, rather than a program finishing.

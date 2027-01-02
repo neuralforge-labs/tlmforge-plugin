@@ -1,6 +1,6 @@
 """The note-taker: a background Claude that finds the rules in what the developer typed.
 
-It writes each rule as one sentence, because MemX compares sentences, and has to point at the typed words it comes from. What it finds goes to MemX.
+It writes each rule as one sentence, points at the typed words it comes from, and says which older rule it takes the place of. Nobody decides that again: MemX keeps what it gets.
 
   python3 -m skills.memory.notes --log PATH [--session ID]
 """
@@ -13,12 +13,14 @@ import sys
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import budget, llm, places, rules, said, state, sync
+from . import budget, llm, memx, places, rules, said, state, sync, tuning
 from .places import Place
 from .redact import redact
 from .rules import Rules
 
 MAX_CHARS = 60_000           # per call
+MAX_KNOWN = 100              # older rules it is shown
+SEARCH_WAIT = 20             # nobody waits for this
 MAX_CALLS = 8                # per log and pass
 MAX_UNREADABLE = 3           # paid answers that aren't JSON, before the messages are left out
 WAIT = 1800                  # for another reader to finish
@@ -40,9 +42,10 @@ For each rule give:
 - "rule": the rule as one plain sentence that makes sense on its own, to someone who never saw the conversation, in the language they wrote in. Keep every condition, exception, "never", "only",
   value and example, also those that stand further up, like a heading "Never do these". Add nothing they didn't say. If it replaces something they said before, state only what holds now.
 - "holds": "repo" if they said it is for this app or repo only. "you" if it is only about how Claude talks to them or reports its work, whatever the project. Otherwise "owner".
-- "same_as": if one of the KNOWN RULES is about the same question, so that the new one repeats or replaces it, that rule's id. If it is about the same question as an earlier item
-  of your own answer, that item's position in your answer (1 for the first). Otherwise null. "Use tabs" and "use spaces" are the same question.
-  "Use tabs" and "two blank lines between functions" are not.
+- "same_as": the id of the one KNOWN RULE that the new rule takes the place of, because it repeats it or because the old one is no longer true. That rule is deleted, so first check every part of it:
+  if a part is still true and your new rule doesn't say it, the answer is null, and both stay. "Use tabs" and then "use spaces": the old one's id. "Mask names and phone numbers" and then "mask names and passwords": null,
+  because phone numbers would be lost. A rule for some cases only doesn't take the place of one for all cases. The same topic is not enough. If it takes the place of an earlier item of your own answer, that item's position
+  in your answer (1 for the first). Otherwise null.
 
 KNOWN RULES (id, date, rule):
 {known}
@@ -69,7 +72,7 @@ class Unreadable(Exception):
 
 def ask_claude(db: Rules) -> Callable:
     def ask(prompt: str):
-        r = llm.complete_ex(prompt, model=os.environ.get("TLMFORGE_MEMORY_MODEL"), transport=_transport, timeout=300)
+        r = llm.complete_ex(prompt, model=tuning.model(), transport=_transport, timeout=300)
         budget.record(db, r.cost_usd)
         if r.limit_hit:
             budget.pause(db)
@@ -124,6 +127,16 @@ def sentence(rule, message: str, spot) -> str:
     fits = (isinstance(rule, str) and rule.strip() and len(rule) <= rules.MAX_TEXT and rule == said._clean(rule) and (_NO.search(rule) or not _BEGINS_DONT.match(own))
             and all(x.strip("<>()[]`'\".,;:!?").lower() in message.lower() for x in rule.split() if re.search(r"\w@\w|\bwww\.|[/\\$|&=~{}]|^`?--?\w|\w\.\w", x)))
     return rule if fits else own
+
+
+def _from_claude(rule: str, m: said.Said) -> bool:
+    """It shares words with what Claude wrote before the message, and none with the message itself."""
+    w = rules.words(rule)
+    return bool(w & rules.words(_before(m))) and not w & rules.words(m.text)
+
+
+def _before(m: said.Said) -> str:
+    return " ".join(m.before[-300:].split())
 
 
 class _Stop(Exception):
@@ -189,10 +202,16 @@ class _Pass:
             raise _Stop("paused")
         if budget.over_budget(self.db):
             raise _Stop("over-budget")
-        known = self.db.visible(place, state.settings().per_repo)[:100]
+        known = self.db.visible(place, state.settings().per_repo)
+        if len(known) > MAX_KNOWN:
+            text = " ".join(m.text for m in messages)
+            mids = memx.closest(text[:said.MAX_MESSAGE], rules.spaces(place, state.settings().per_repo), SEARCH_WAIT) if sync.possible() else None
+            near = [r.id for m in mids or [] for r in known if r.mid == m]
+            near = set([*near, *rules.by_words(text, known)][:MAX_KNOWN])
+            known = [r for r in known if r.id in near]
         prompt = PROMPT.format(
             known="\n".join(f'[{r.id}] {time.strftime("%Y-%m-%d", time.gmtime(r.said_at))}: {r.text}' for r in known) or "(none)",
-            messages="\n\n".join((f"CLAUDE: …{' '.join(m.before[-300:].split())}\n" if m.before else "") + f"USER {i}: {m.text}" for i, m in enumerate(messages, 1)))
+            messages="\n\n".join((f"CLAUDE: …{_before(m)}\n" if m.before else "") + f"USER {i}: {m.text}" for i, m in enumerate(messages, 1)))
         answer = self.ask(prompt)
         self.still_on()
         if answer is None:
@@ -212,7 +231,7 @@ class _Pass:
         try:
             spot = said.find(quote, m.text)
             rule = sentence(it.get("rule"), m.text, spot) if spot else ""
-            if not rule or len(rule) > rules.MAX_TEXT:
+            if not rule or len(rule) > rules.MAX_TEXT or _from_claude(rule, m):
                 return None
             if redact(rule) != rule:
                 raise said.NoRule(said.SECRET)
@@ -246,6 +265,7 @@ def run(log_path: str, *, session: str = "", now: Optional[float] = None, ask: O
             return "locked"
         if state.since() != since:       # turned off or deleted while this one waited
             return "stopped"
+        tuning.refresh()
         status = _run(log_path, session, now, ask, since)
     sync.run()
     return status

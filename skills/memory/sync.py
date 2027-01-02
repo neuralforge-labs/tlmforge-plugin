@@ -1,4 +1,4 @@
-"""Keeps the copy on this computer and MemX the same. MemX merges and keeps the rules; the copy works without a connection.
+"""Keeps the copy on this computer and MemX the same. MemX keeps and searches the rules; the copy works without a connection.
 
   python3 -m skills.memory.sync
 """
@@ -12,7 +12,7 @@ from . import memx, state
 from .rules import Newer, Rules
 
 BATCH = 20
-LONG = 100.0                 # MemX may have to wake up, and takes about a second to merge a rule
+LONG = 100.0                 # MemX may have to wake up
 
 
 def possible() -> bool:
@@ -115,7 +115,7 @@ def _both_ways(db: Rules) -> Tuple[int, str]:
     if state.account() != memx.mark():
         db.again()           # MemX keeps the rules of each license apart
         state.set_account(memx.mark())
-    # Forget first: else MemX could fold a new rule into the one it replaces, and lose both.
+    # Forget first, so that another computer never sees a rule and the one it replaced together.
     rows = _forget(db, _list(db))
     db.follow(rows, now=time.time(), tell={x["id"] for x in rows if x["tell"]})
     todo, sent, status = db.unsent(), 0, "ok"

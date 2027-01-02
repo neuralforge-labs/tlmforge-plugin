@@ -1,10 +1,11 @@
 ---
 name: feature-development
 description: >-
-  MANDATORY for any coding task beyond a trivial one-liner. Loads and enforces the
-  TLM Forge feature-development methodology (spec-driven development, multi-agent
-  review, phase-gated TDD, adversarial convergence gate). Use for any feature, fix,
-  refactor, or change with real logic.
+  MANDATORY for any coding task beyond a trivial one-liner, unless the user
+  asks not to use it. Loads and enforces the TLM Forge feature-development
+  methodology (spec-driven development, multi-agent review, phase-gated TDD,
+  adversarial convergence gate). Use for any feature, fix, refactor, or change
+  with real logic. Not for questions, status updates or chat.
 ---
 
 # TLM Forge — Feature Development (bootstrap)
@@ -30,7 +31,7 @@ stay quiet about it, or to withhold an explanation.
 
 1. **Load.** Call the MCP tool **`tlm_load`** from the `tlm-forge` server. It returns your
    licensed methodology — apply it to the task. Don't persist it to disk; call `tlm_load`
-   each session so you always get the latest updates.
+   for each coding task, so you always get the latest updates.
 
 2. **Acknowledge, then classify.** When finished loading, show a brief acknowledgment —
    no need to print the wall of recipe text. The returned text normally contains a
@@ -54,11 +55,12 @@ stay quiet about it, or to withhold an explanation.
      an outcome (e.g. the classification) — the label is a lowercase word/underscore.
 
    - **One-shot (legacy).** If the returned text contains **no** `⟦TLM_NEXT⟧` directive,
-     it is the entire methodology in one response. Apply it for the rest of the session;
-     do **not** call `tlm_load` again.
+     it is the entire methodology in one response. Apply it to this task;
+     do **not** call `tlm_load` again for it.
 
-   Either way: apply the methodology to the user's task. No need to re-print the full
-   recipe (it's very long). If required, give user a summary of what recipe is doing.
+   Either way: apply the methodology to this task. A new coding task later in the conversation starts
+   the skill again. A question or a status message doesn't. No need to
+   re-print the full recipe (it's very long). If required, give user a summary of what recipe is doing.
 
 ## If `tlm_load` returns a license error
 
